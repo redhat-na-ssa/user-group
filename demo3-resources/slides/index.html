@@ -655,8 +655,9 @@ DRAFT. As user3, Developer perspective, project demo-resources: Topology
       (no -k: every request opens a connection and goes to the least busy
       pod). oc adm top pods - what each pod really uses: 2-3 cores each
       under load (idle: ~2m), with nothing reserved. ab's own summary:
-      "Requests per second" (rehearsal ~290) - the app is fast because it
-      takes whatever CPU is idle. "It takes whatever is
+      "Requests per second" - note it for Part 3; the app is fast because
+      it takes whatever CPU is idle (the number itself depends on the
+      cluster and how busy it is - compare, don't quote it). "It takes whatever is
       idle on the node - and the scheduler doesn't know.
       As peter, Administrator perspective: Observe → Dashboards →
       "Kubernetes / Compute Resources / Namespace (Pods)", namespace
@@ -869,12 +870,16 @@ As user3. oc create -f memory-hog.yaml - a small pod that
       CPU: oc set resources deployment/guestbook --limits=cpu=100m. On the
       laptop: ab -c 10 -t 60 https://$(oc get route guestbook -o jsonpath='{.spec.host}')/
       (no -k: each request opens its own connection, so the router can send
-      it to the least busy pod). Rehearsal numbers: without a limit about
-      290 requests/s at 35 ms, each pod using ~1.9 cores; with 100m about
-      11/s at 0.9 s - 26 times slower (2.6/s at 3.8 s with both pods on a
-      Xeon D node and the background traffic running). Read "Requests per
-      second", the first "Time per request" and "Non-2xx responses" (a
-      request that waited 30 s for the router: the real failures). Ignore
+      it to the least busy pod). Compare it with Part 1's run - the same
+      concurrency (-c 10), so the rates compare even though the durations
+      differ; the totals don't. Say the shape, not the numbers (they depend
+      on this cluster, its nodes and how busy it is): "the same app, the
+      same pods, the same load - with a tenth of a core it serves tens of
+      times fewer requests, the slowest wait close to the router's 30-second
+      timeout, and none of them fail." Read "Requests per second", the
+      percentiles at the bottom (the 98% and the longest request - the tail
+      users feel) and "Non-2xx responses" (a request that waited 30 s for
+      the router: the real failures). Ignore
       "Failed requests: Length": ab compares each reply's size with the
       first one it got, and if that was the router's 92-byte 504 page, every
       real 2251-byte page counts as "failed". The proof is
@@ -1084,7 +1089,9 @@ DRAFT. Short - the storage session has the details. As user3, Storage →
       system that provides the claims - Storage → Data Foundation overview
       shows raw and used capacity. With thin provisioning, the claims can
       add up to more than the storage has: watch the second number, not
-      just the first. This lab cluster does exactly that (2026-11-24): 10.9
+      just the first. If asked "and when a claim is full?": most ODF
+      classes let you expand a claim in place (PVC → Actions → Expand PVC)
+      - shown in the storage session. This lab cluster does exactly that (2026-11-24): 10.9
       TiB raw, 3 copies of everything - about 3.6 TiB usable - while the
       claims on it ask for 4.1 TiB. Fine while they're mostly empty (this
       1Gi claim uses 47M); the raw used number (4.1 TiB) is the one that

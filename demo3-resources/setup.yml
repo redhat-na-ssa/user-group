@@ -229,6 +229,20 @@
               haproxy.router.openshift.io/balance: leastconn
               haproxy.router.openshift.io/disable_cookies: "true"
 
+    # Short ReplicaSet history (default 10): the demo rolls out often. The
+    # guestbook's template sets it; PostgreSQL comes from demo 1's template.
+    - name: Deployments - keep 2 old ReplicaSets
+      kubernetes.core.k8s:
+        state: patched
+        api_version: apps/v1
+        kind: Deployment
+        namespace: "{{ ns }}"
+        name: "{{ item }}"
+        definition:
+          spec:
+            revisionHistoryLimit: 2
+      loop: [postgresql, guestbook]
+
     - name: Wait for the rollouts
       ansible.builtin.include_tasks: tasks/wait-rollout.yml
       loop: [postgresql, guestbook]

@@ -20,6 +20,10 @@ metadata:
         "fieldPath":"spec.template.spec.containers[?(@.name==\"guestbook\")].image","paused":false}]
 spec:
   replicas: 2
+  # Keep only the last 2 old ReplicaSets (default 10): the demo rolls out
+  # often (Parts 2, 3, 6), and a long list buries the one that matters.
+  # Enough for "oc rollout undo" (Part 2) - it goes back one revision.
+  revisionHistoryLimit: 2
   selector:
     matchLabels:
       app: guestbook

@@ -70,7 +70,7 @@ oc delete -f memory-hog.yaml
 oc set resources deployment/guestbook --limits=cpu=100m
 ab -c 10 -t 60 $GUESTBOOK_URL/                     # laptop; no -k: every request picks a pod
 #   read: Requests per second, Time per request (mean), Non-2xx (= real failures)
-#   no limit: ~290 req/s, ~35 ms; 100m limit: ~11 req/s, ~0.9 s (2.6/s on a Xeon D node)
+#   vs Part 1 (same -c 10): tens of times fewer req/s, tail near the 30 s router timeout, none fail
 #   ignore "Failed requests: Length": sizes compared with the 1st reply (a 504 page = 92 bytes)
 oc exec deployment/guestbook -- cat /sys/fs/cgroup/cpu.max   # 10000 100000 = 10ms per 100ms
 oc exec deployment/guestbook -- grep throttled /sys/fs/cgroup/cpu.stat   # run twice: it climbs
