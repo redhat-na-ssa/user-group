@@ -1,0 +1,17 @@
+# Part 3 (user3 - UDNs are in the edit role): the primary network of project
+# demo-network-udn. The project was created with the label
+# k8s.ovn.org/primary-user-defined-network (setup; it can't be added later),
+# so its pods wait for this network before they start. Layer2: one subnet
+# across all nodes, like a VLAN; Persistent IPAM keeps a VM's IP through
+# restarts and live migration.
+apiVersion: k8s.ovn.org/v1
+kind: UserDefinedNetwork
+metadata:
+  name: tenant-net
+spec:
+  topology: Layer2
+  layer2:
+    role: Primary
+    subnets: ["10.210.0.0/16"]
+    ipam:
+      lifecycle: Persistent

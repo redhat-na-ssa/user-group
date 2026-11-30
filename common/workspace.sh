@@ -73,7 +73,7 @@ export KUBECONFIG=${WS}/${u}.kubeconfig
 cd ${WS}
 . ./cheatsheet.sh
 # F12 on an empty prompt: the next cheat-sheet command (shared by all tabs)
-DEMO_USERS="${ADMIN_USER} ${EDIT_USER} ${VIEW_USER}" . ./next.sh
+DEMO_USERS="${ADMIN_USER} ${EDIT_USER} ${VIEW_USER}" DEMO_ADMIN="${ADMIN_USER}" . ./next.sh
 # Prompt: [command number] live 'oc whoami' (follows any oc login/logout or
 # context switch), in the user's colour: admin red, edit green, view blue
 __demo_whoami() {

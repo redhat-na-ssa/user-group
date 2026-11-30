@@ -22,6 +22,7 @@ The decks are published on GitHub Pages:
 | 3 - Resource management (requests and limits, quotas, overcommit, right-sizing) | [demo3-resources/](demo3-resources/) | Outline (deck and script drafted, no automation yet) |
 | 4 - OpenShift storage (PV/PVC, CSI, ODF, snapshots, OADP) | [demo4-storage/](demo4-storage/) | In progress |
 | 5 - External secret management (HashiCorp Vault) | - | Planned |
+| 6 - OpenShift networking for containers and VMs (OVN-Kubernetes, Multus/NAD, CNI plugins, UDN/CUDN, NMState, VM networking) | [demo6-networking/](demo6-networking/) | Scaffold (concept and CNI plugin slides done; demo parts and automation drafted, not yet run) |
 
 ## Repository layout
 
@@ -102,6 +103,12 @@ Each demo's own README or `DEMO-SCRIPT.md` has the details. In short:
 .venv/bin/ansible-playbook demo4-storage/verify.yml
 .venv/bin/ansible-playbook demo4-storage/reset.yml
 .venv/bin/ansible-playbook demo4-storage/teardown.yml
+
+# Demo 6 (Ansible, scaffold - not yet run end to end)
+.venv/bin/ansible-playbook demo6-networking/setup.yml
+.venv/bin/ansible-playbook demo6-networking/verify.yml
+.venv/bin/ansible-playbook demo6-networking/reset.yml
+.venv/bin/ansible-playbook demo6-networking/teardown.yml
 ```
 
 All of these are safe to re-run.

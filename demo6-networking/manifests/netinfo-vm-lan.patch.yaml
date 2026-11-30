@@ -1,0 +1,17 @@
+# Part 5 (user3): a second NIC on demo-net-lan - a bridge-type interface
+# straight onto the physical network. A merge patch replaces whole lists, so
+# both interfaces and both networks are listed. The NIC is hot-plugged when
+# the VM supports it, otherwise it appears after a restart (the console says
+# which).
+#   oc patch vm/netinfo-vm --type=merge --patch-file netinfo-vm-lan.patch.yaml
+spec:
+  template:
+    spec:
+      domain:
+        devices:
+          interfaces:
+            - {name: default, masquerade: {}}
+            - {name: lan, bridge: {}}
+      networks:
+        - {name: default, pod: {}}
+        - {name: lan, multus: {networkName: demo-net-lan}}

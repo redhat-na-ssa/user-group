@@ -2,7 +2,7 @@
 # Prepare the cluster for Demo 1 (OpenShift fundamentals). Safe to re-run.
 #
 # End state ("ready to present"):
-#   * project demo-intro, peter=admin, user3=edit, user2=view
+#   * project demo-intro, ADMIN_USER=admin, user3=edit, user2=view
 #   * an EMPTY project: PostgreSQL is deployed live in Part 1 from the
 #     staged project template "postgresql-demo" (Developer Catalog)
 #   * Gitea repo ocpdemo/guestbook holding the app source at VERSION 1.0

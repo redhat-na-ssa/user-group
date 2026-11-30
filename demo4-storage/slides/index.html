@@ -667,8 +667,8 @@
     on the right, the operations side - an alert when a volume fills up, and
     a backup of the whole project to an ODF bucket.
 
-    Now switch to the browser: the OpenShift console as peter (Administrator
-    perspective - this is an ops session), and the terminal tabs for peter
+    Now switch to the browser: the OpenShift console as the admin (Administrator
+    perspective - this is an ops session), and the terminal tabs for admin
     and user3 (bash --rcfile ~/faa-demo/demo4-storage/user3.rc).
   </aside>
 </section>
@@ -726,7 +726,7 @@ Show it, don't explain it: the proof is what happens to the data.
       row - in Part 2 it gets a type." (The console has no label that says
       "ephemeral"; the blank Type is the tell.)
       If asked "so where is the data?": Deployment → YAML tab, volumes:
-      data → emptyDir: {}. For an ops audience, the node itself (as peter):
+      data → emptyDir: {}. For an ops audience, the node itself (as the admin):
       Pod → Details → Node; Compute → Nodes → that node → Terminal tab:
         chroot /host
         find /var/lib/kubelet/pods -path '*empty-dir/data/logbook.txt' | xargs tail -2
@@ -800,7 +800,7 @@ oc describe pvc nfs-claim-big</code></pre>
       </div>
     </div>
     <aside class="notes">
-As peter, Administrator perspective. Storage → PersistentVolumes, filter
+As the admin, Administrator perspective. Storage → PersistentVolumes, filter
       "nfs": ten volumes nfs-pv1…10 - 1 GiB (1-5), 2 GiB (6-8) and 5 GiB
       (9-10), all Available, class nfs-static, reclaim policy Retain. Open
       one → YAML: spec.nfs.server and path - "a directory on an ordinary NFS
@@ -921,7 +921,7 @@ Administrator perspective. Storage → StorageClasses: three from ODF -
       claim is not." (This logbook starts fresh: the NFS history stays on the
       NFS volume.)
       The contrast with static storage: oc delete pvc nfs-claim (user3). As
-      peter, Storage → PersistentVolumes: that nfs-pvX is now Released - not
+      admin, Storage → PersistentVolumes: that nfs-pvX is now Released - not
       Available. Reclaim policy Retain: the data is still on the NFS server,
       and before anyone can use that PV again an admin must wipe the
       directory and clear the PV's claimRef. A dynamic ODF volume (reclaim
@@ -1045,7 +1045,7 @@ curl -s $LOGBOOK_RWX_URL/logbook.txt | tail</code></pre>
       app-worker: ocpnode4-6 on our cluster) - the same mechanism that keeps
       apps off infrastructure or storage nodes. Topology shows the DaemonSet
       (DS) ring with one pod per app-worker node. oc get pods -o wide: each on
-      a different node, all Running. (As peter, oc get nodes -l
+      a different node, all Running. (As the admin, oc get nodes -l
       node-role.kubernetes.io/app-worker lists them; a developer can't list
       nodes.)
       Open the logbook-rwx Route, /logbook.txt: lines from every pod and every
@@ -1218,7 +1218,7 @@ oc get pods -n openshift-storage \
       </div>
     </div>
     <aside class="notes">
-As peter, Administrator perspective. LOOK ONLY: this ODF is shared - never
+As the admin, Administrator perspective. LOOK ONLY: this ODF is shared - never
       click Edit, Add Capacity or Create StorageClass here. Storage → Data
       Foundation → Storage Systems → ocs-storagecluster-storagesystem. Block and File tab: status
       (green), raw capacity used vs available, the inventory (nodes, disks),
@@ -1544,7 +1544,7 @@ oc get pods,pvc -n demo-storage-restore</code></pre>
       </div>
     </div>
     <aside class="notes">
-As peter. Operators → Installed Operators → OADP Operator (namespace
+As the admin. Operators → Installed Operators → OADP Operator (namespace
       openshift-adp). DataProtectionApplication (staged by setup): Velero with
       the OpenShift and CSI plugins, one BackupStorageLocation pointing at an
       ODF bucket (an ObjectBucketClaim - Part 6's Object tab shows it).

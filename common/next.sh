@@ -16,7 +16,8 @@
 # "next solo": no switching, every command as whoever you are (timing runs).
 #
 # Who runs a command, read from the cheat-sheet as it is:
-#   - a part's header names its first user:  "# ---- 4 - ... (peter, then user3)"
+#   - a part's header names its first user:  "# ---- 4 - ... (admin, then user3)"
+#     "admin" means the demo's ADMIN_USER (DEMO_ADMIN), whatever its login is
 #   - a comment starting with a user name hands over to that user from that
 #     line on:                                "oc scale ...   # user3: only 7 start"
 #   - "# laptop" runs in any tab (ab); comment-only lines are not commands.
@@ -33,13 +34,14 @@
 
 __NEXT_POSFILE="${PWD}/.next-pos"
 __NEXT=()
-mapfile -t __NEXT < <(awk -v users=" ${DEMO_USERS:-} " '
-  function known(u) { return index(users, " " u " ") > 0 }
+mapfile -t __NEXT < <(awk -v users=" ${DEMO_USERS:-} " -v admin="${DEMO_ADMIN:-}" '
+  function norm(u) { return (u == "admin" && admin != "") ? admin : u }
+  function known(u) { return index(users, " " norm(u) " ") > 0 }
   /^# -----/ {
     part = $3; owner = ""
     if (match($0, /\(.*\)/)) {
       n = split(substr($0, RSTART + 1, RLENGTH - 2), w, /[^A-Za-z0-9_-]+/)
-      for (i = 1; i <= n; i++) if (known(w[i])) { owner = w[i]; break }
+      for (i = 1; i <= n; i++) if (known(w[i])) { owner = norm(w[i]); break }
     }
     next
   }
@@ -53,7 +55,7 @@ mapfile -t __NEXT < <(awk -v users=" ${DEMO_USERS:-} " '
     if (match(note, /#[[:space:]]*[A-Za-z0-9_-]+/)) {
       w1 = substr(note, RSTART, RLENGTH); sub(/^#[[:space:]]*/, "", w1)
       if (w1 == "laptop") who = "any"
-      else if (known(w1) && substr(note, RSTART + RLENGTH, 1) == ":") { owner = w1; who = w1 }
+      else if (known(w1) && substr(note, RSTART + RLENGTH, 1) == ":") { owner = norm(w1); who = owner }
     }
     printf "%s\t%s\t%s\n", part, who, cmd
   }' "${CHEATSHEET:-cheatsheet.sh}")

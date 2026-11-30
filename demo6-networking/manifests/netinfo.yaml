@@ -1,0 +1,126 @@
+# Part 1 (staged by setup in demo-network; Part 3 creates it again in
+# demo-network-udn): "netinfo" - every request answers with the pod's name,
+# its node and its network interfaces (name, MAC, IPv4, IPv6), so the browser
+# and curl show which networks a pod is on. Stock UBI Python image, the
+# script comes from the ConfigMap - no build.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: netinfo
+  labels: {app: netinfo}
+data:
+  netinfo.py: |
+    # netinfo: answers every HTTP request with this pod's name, node and network
+    # interfaces (name, MAC, IPv4, IPv6) - plain text, no packages needed
+    import fcntl, http.server, ipaddress, os, socket, struct
+    
+    def ipv4(name, req):
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            raw = fcntl.ioctl(s.fileno(), req, struct.pack("256s", name[:15].encode()))
+            return socket.inet_ntoa(raw[20:24])
+        except OSError:
+            return None
+        finally:
+            s.close()
+    
+    def interfaces():
+        v6 = {}
+        try:
+            for line in open("/proc/net/if_inet6"):
+                addr, _, plen, scope, _, dev = line.split()
+                if scope == "00":   # global addresses only
+                    ip = ipaddress.IPv6Address(int(addr, 16))
+                    v6.setdefault(dev, []).append(f"{ip}/{int(plen, 16)}")
+        except OSError:
+            pass
+        rows = []
+        for dev in sorted(os.listdir("/sys/class/net")):
+            if dev == "lo":
+                continue
+            mac = open(f"/sys/class/net/{dev}/address").read().strip()
+            ip = ipv4(dev, 0x8915)    # SIOCGIFADDR
+            mask = ipv4(dev, 0x891b)  # SIOCGIFNETMASK
+            v4 = f"{ip}/{ipaddress.IPv4Network('0.0.0.0/' + mask).prefixlen}" if ip and mask else "-"
+            rows.append(f"{dev:<9} {mac:<18} {v4:<19} {' '.join(v6.get(dev, []))}")
+        return rows
+    
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = "\n".join([
+                f"{os.environ.get('POD_NAME', socket.gethostname())}  on  {os.environ.get('NODE_NAME', '?')}",
+                f"{'iface':<9} {'mac':<18} {'ipv4':<19} ipv6",
+                *interfaces(), ""]).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        def log_message(self, *args):
+            pass
+    
+    http.server.ThreadingHTTPServer(("", int(os.environ.get("PORT", "8080"))), Handler).serve_forever()
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: netinfo
+  labels: {app: netinfo, app.kubernetes.io/part-of: netinfo}
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: netinfo}
+  template:
+    metadata:
+      labels: {app: netinfo}
+    spec:
+      # Two pods on two nodes: Part 1 shows a pod IP from each node's subnet
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: {app: netinfo}
+      volumes:
+        - name: script
+          configMap: {name: netinfo}
+      containers:
+        - name: netinfo
+          image: registry.access.redhat.com/ubi9/python-312:latest
+          command: ["python3", "-I", "/opt/netinfo/netinfo.py"]
+          env:
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            - name: NODE_NAME
+              valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet: {path: /, port: 8080}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 100m, memory: 64Mi}
+          volumeMounts:
+            - name: script
+              mountPath: /opt/netinfo
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: netinfo
+  labels: {app: netinfo}
+spec:
+  selector: {app: netinfo}
+  ports:
+    - name: http
+      port: 8080
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: netinfo
+  labels: {app: netinfo}
+spec:
+  to: {kind: Service, name: netinfo}
+  port: {targetPort: http}
+  tls: {termination: edge, insecureEdgeTerminationPolicy: Redirect}
