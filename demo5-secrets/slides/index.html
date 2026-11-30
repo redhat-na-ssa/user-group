@@ -534,6 +534,97 @@
   </aside>
 </section>
 
+<!-- rotation best practice (backup for questions) -->
+<section>
+  <h2>Rotating without an outage</h2>
+  <p class="subheading">Two valid keys, an overlap window - and proof before you revoke</p>
+  <svg class="diagram" viewBox="0 0 1600 600" style="max-width:1600px" aria-label="Rotation over time in five steps. Before: the server accepts key A, clients send A. Add: the server accepts A and B, clients still send A. Roll: clients switch from A to B at their own pace. Check: the server's logs show nobody uses A any more. Revoke: the server accepts only B. The overlap window, from add to revoke, must be longer than the slowest client takes to switch.">
+    <!-- time -->
+    <path class="dg-line grey" d="M200,40 H1560" marker-end="url(#dg-arrow-grey)"/>
+    <text class="dg-small left" x="200" y="28">time</text>
+    <!-- row labels -->
+    <use href="#i-lock" x="20" y="140" width="80" height="80"/>
+    <text class="dg-small left" x="20" y="250">server</text>
+    <text class="dg-small left" x="20" y="275">accepts</text>
+    <use href="#i-pod" x="20" y="290" width="80" height="80"/>
+    <text class="dg-small left" x="20" y="400">clients</text>
+    <text class="dg-small left" x="20" y="425">send</text>
+    <!-- column headers -->
+    <text class="dg-label" x="332" y="100">BEFORE</text>
+    <text class="dg-label" x="604" y="100">1 · ADD</text>
+    <text class="dg-label" x="876" y="100">2 · ROLL</text>
+    <text class="dg-label" x="1148" y="100">3 · CHECK</text>
+    <text class="dg-label" x="1420" y="100">4 · REVOKE</text>
+    <!-- overlap window on the server row -->
+    <rect class="dg-box" x="466" y="124" width="820" height="122" rx="14"/>
+    <!-- server row -->
+    <rect class="dg-panel" x="200" y="140" width="264" height="90" rx="10"/>
+    <text class="dg-title" x="332" y="195">A</text>
+    <rect class="dg-panel" x="472" y="140" width="264" height="90" rx="10"/>
+    <text class="dg-title" x="604" y="195">A + <tspan class="dg-red">B</tspan></text>
+    <rect class="dg-panel" x="744" y="140" width="264" height="90" rx="10"/>
+    <text class="dg-title" x="876" y="195">A + <tspan class="dg-red">B</tspan></text>
+    <rect class="dg-panel" x="1016" y="140" width="264" height="90" rx="10"/>
+    <text class="dg-title" x="1148" y="195">A + <tspan class="dg-red">B</tspan></text>
+    <rect class="dg-panel" x="1288" y="140" width="264" height="90" rx="10"/>
+    <text class="dg-title dg-red" x="1420" y="195">B</text>
+    <!-- client row -->
+    <rect class="dg-panel" x="200" y="290" width="264" height="90" rx="10"/>
+    <text class="dg-title" x="332" y="345">A</text>
+    <rect class="dg-panel" x="472" y="290" width="264" height="90" rx="10"/>
+    <text class="dg-title" x="604" y="345">A</text>
+    <rect class="dg-panel" x="744" y="290" width="264" height="90" rx="10"/>
+    <text class="dg-title" x="876" y="345">A → <tspan class="dg-red">B</tspan></text>
+    <rect class="dg-panel" x="1016" y="290" width="264" height="90" rx="10"/>
+    <text class="dg-title dg-red" x="1148" y="345">B</text>
+    <rect class="dg-panel" x="1288" y="290" width="264" height="90" rx="10"/>
+    <text class="dg-title dg-red" x="1420" y="345">B</text>
+    <!-- what happens in each step -->
+    <text class="dg-small" x="604" y="415">server first:</text>
+    <text class="dg-small" x="604" y="443">nothing breaks</text>
+    <text class="dg-small" x="876" y="415">each at its own pace:</text>
+    <text class="dg-small" x="876" y="443">refresh, sync, restart</text>
+    <text class="dg-small" x="1148" y="415">logs: last use of A,</text>
+    <text class="dg-small" x="1148" y="443">for every client</text>
+    <text class="dg-small" x="1420" y="415">only when A</text>
+    <text class="dg-small" x="1420" y="443">is unused</text>
+    <text class="dg-small" x="876" y="485">overlap window - longer than the slowest client needs</text>
+    <!-- bottom -->
+    <rect class="dg-panel" x="20" y="510" width="1560" height="80" rx="12"/>
+    <text class="dg-small" x="800" y="545">Server only takes one key? Ask for two. Better still: no shared key - per-client logins that expire (Part 6),</text>
+    <text class="dg-small" x="800" y="575">or trust a CA instead of one certificate (Part 7). Rotate the CA itself the same way: both CAs trusted first.</text>
+  </svg>
+  <aside class="notes">
+    For the question "how do both sides change at the same time?" - the
+    answer is: they don't, and a good rotation never needs them to. Across
+    many pods, clusters and partner systems there's no such thing as "at
+    the same time". Instead there's an overlap window in which both the
+    old key A and the new key B work.
+
+    Four steps. One: add B on the server side - it now accepts A and B, and
+    nothing breaks because nobody sends B yet. Two: roll the clients to B,
+    each at its own pace. In OpenShift that's the External Secrets refresh
+    interval, about a minute for the kubelet to update mounted files, and a
+    restart for apps that read environment variables. Three: check - the
+    server's logs or "last used" timestamps per key show when the last
+    client stopped using A. Don't guess; a forgotten batch job that runs
+    once a month will find you. Four: only then revoke A. The rule to
+    remember: accept the new key before anyone sends it; stop accepting the
+    old one only after nobody sends it.
+
+    That's why many services let you hold two keys at once - AWS gives
+    every user two access keys, Azure storage has key1 and key2, payment
+    APIs have "roll key" with a grace period. A service that only allows
+    one key forces an outage on every rotation: push back on that. Better
+    still is no shared key at all: per-client credentials with a lease, as
+    in Part 6, where the old login keeps working until it expires; or trust
+    a CA rather than a certificate, as in Part 7, so a renewed certificate
+    needs no change on the other side. Rotating the CA itself follows the
+    same pattern one level up: distribute a bundle with both CAs, then
+    switch issuing, then drop the old CA.
+  </aside>
+</section>
+
 <!-- BACKUP: installing Vault -->
 <section>
   <h3>Backup: installing Vault on OpenShift</h3>
@@ -1014,6 +1105,10 @@ DRAFT - to be rehearsed. Vault UI as user3: dev/ → guestbook/config →
       logs deployment/reloader-reloader shows who restarted it.
       Point: rotation is now a change in one place. With a hand-made Secret
       it was a change in every cluster, plus restarts.
+      Caveat to say out loud: here nothing checks the API key. With a real
+      partner API, its side must accept old and new key during the switch -
+      "Rotating without an outage" (DOWN under "Your secret manager and
+      OpenShift") has the method if someone asks.
       Press DOWN for the backup screenshots.
     </aside>
   </section>
