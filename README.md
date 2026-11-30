@@ -19,7 +19,7 @@ The decks are published on GitHub Pages:
 |---|---|---|
 | 1 - OpenShift fundamentals (pods, services, routes, deployments, pipelines, RBAC) | [demo1-fundamentals/](demo1-fundamentals/) | Ready (shell scripts, to be converted to Ansible) |
 | 2 - OpenShift admin overview | - | Planned |
-| 3 - Resource management (requests and limits, quotas, overcommit, right-sizing) | [demo3-resources/](demo3-resources/) | Outline (deck and script drafted, no automation yet) |
+| 3 - Resource management (requests and limits, quotas, overcommit, right-sizing) | [demo3-resources/](demo3-resources/) | Ready |
 | 4 - OpenShift storage (PV/PVC, CSI, ODF, snapshots, OADP) | [demo4-storage/](demo4-storage/) | In progress |
 | 5 - External secret management (HashiCorp Vault) | - | Planned |
 | 6 - OpenShift networking for containers and VMs (OVN-Kubernetes, Multus/NAD, CNI plugins, UDN/CUDN, NMState, VM networking) | [demo6-networking/](demo6-networking/) | Scaffold (concept and CNI plugin slides done; demo parts and automation drafted, not yet run) |
@@ -97,6 +97,12 @@ Each demo's own README or `DEMO-SCRIPT.md` has the details. In short:
 ./verify.sh      # before every presentation
 ./reset.sh       # back to the start state after a run
 ./teardown.sh    # remove everything
+
+# Demo 3 (Ansible, from the repo root)
+.venv/bin/ansible-playbook demo3-resources/setup.yml
+.venv/bin/ansible-playbook demo3-resources/verify.yml
+.venv/bin/ansible-playbook demo3-resources/reset.yml
+.venv/bin/ansible-playbook demo3-resources/teardown.yml
 
 # Demo 4 (Ansible, from the repo root)
 .venv/bin/ansible-playbook demo4-storage/setup.yml
