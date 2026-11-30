@@ -1,0 +1,281 @@
+# Demo 2 - OpenShift admin (identity and access): prepare the cluster. Safe to
+# re-run.
+#
+#   .venv/bin/ansible-playbook demo2-admin/setup.yml      (from the repo root)
+#
+# Creates project demo-idm with the stand-in directory (389 Directory Server
+# laid out like Red Hat IdM, seeded with dev1, dev2, ops1, groups team-dev,
+# team-ops, the bind system account ocp-bind and a lockout password policy)
+# and its group-sync CronJob (suspended), adds the LDAP identity provider
+# "demo-directory" to oauth/cluster NEXT TO the existing providers (never
+# changes them), and creates project demo-admin with the team app.
+# Grants nothing to dev1/ops1 - that is the demo. Settings: demo.env.
+# Then run verify.yml.
+# SCAFFOLD: not run against the cluster yet - see DEMO-SCRIPT.md, "Still to do".
+- name: Demo 2 - setup
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../common/vars.yml
+  tasks:
+    - name: Settings
+      ansible.builtin.include_tasks: tasks/settings.yml
+
+    # The admin must not lock themselves out: their login has to come from
+    # another provider (DEMO-SCRIPT.md, "Hands off the cluster's logins")
+    - name: Another identity provider is configured (the admin logs in with it)
+      ansible.builtin.assert:
+        that: other_idps | length > 0
+        fail_msg: "oauth/cluster has no identity provider besides {{ idp_name }} - the demo only ADDS one"
+        quiet: true
+
+    # ------------------------------------------------------------ projects
+    - name: Projects
+      kubernetes.core.k8s:
+        definition:
+          apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: "{{ item.name }}"
+            labels:
+              app.kubernetes.io/part-of: demo2-admin
+            annotations:
+              openshift.io/display-name: "{{ item.display }}"
+              openshift.io/description: "{{ ns_description }}"
+              openshift.io/requester: "{{ admin_user }}"
+      loop:
+        - {name: "{{ ns }}", display: "{{ ns_display }}"}
+        - {name: "{{ idm_ns }}", display: "Admin - directory"}
+      loop_control:
+        label: "{{ item.name }}"
+
+    # Only the admin: dev1 and ops1 get their access live, through groups
+    - name: Project admin for {{ admin_user }}
+      kubernetes.core.k8s:
+        namespace: "{{ item }}"
+        definition:
+          apiVersion: rbac.authorization.k8s.io/v1
+          kind: RoleBinding
+          metadata:
+            name: "admin-{{ admin_user }}"
+          roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: admin}
+          subjects:
+            - {apiGroup: rbac.authorization.k8s.io, kind: User, name: "{{ admin_user }}"}
+      loop: ["{{ ns }}", "{{ idm_ns }}"]
+
+    # ------------------------------------------------------------ the directory
+    # Two generated passwords, kept on re-runs: the directory admin
+    # (cn=Directory Manager) and the system account OpenShift binds as
+    - name: Directory passwords - present?
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Secret
+        namespace: "{{ idm_ns }}"
+        name: "{{ item }}"
+      loop: [directory-admin, ocp-bind]
+      register: dir_secrets
+
+    - name: Directory passwords - generate the missing ones
+      kubernetes.core.k8s:
+        namespace: "{{ idm_ns }}"
+        definition:
+          apiVersion: v1
+          kind: Secret
+          metadata:
+            name: "{{ item.item }}"
+          type: Opaque
+          stringData:
+            password: "{{ lookup('ansible.builtin.password', '/dev/null', length=24, chars=['ascii_letters', 'digits']) }}"
+      loop: "{{ dir_secrets.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when: item.resources | length == 0
+
+    - name: Bind password - read
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Secret
+        namespace: "{{ idm_ns }}"
+        name: ocp-bind
+      register: bind_secret
+
+    - name: Directory - 389 Directory Server, Service, seed data
+      kubernetes.core.k8s:
+        namespace: "{{ idm_ns }}"
+        src: "{{ playbook_dir }}/manifests/directory.yaml"
+
+    - name: Directory - wait for the rollout
+      kubernetes.core.k8s_info:
+        api_version: apps/v1
+        kind: Deployment
+        namespace: "{{ idm_ns }}"
+        name: directory
+      register: rollout
+      until: (rollout.resources[0].status.availableReplicas | default(0)) == 1
+      retries: 60
+      delay: 5
+
+    - name: Directory - seed job present?
+      kubernetes.core.k8s_info:
+        api_version: batch/v1
+        kind: Job
+        namespace: "{{ idm_ns }}"
+        name: directory-seed
+      register: seed
+
+    - name: Directory - load people and groups
+      kubernetes.core.k8s:
+        namespace: "{{ idm_ns }}"
+        src: "{{ playbook_dir }}/manifests/directory-seed-job.yaml"
+      when: seed.resources | length == 0
+
+    - name: Directory - wait for the seed job
+      kubernetes.core.k8s_info:
+        api_version: batch/v1
+        kind: Job
+        namespace: "{{ idm_ns }}"
+        name: directory-seed
+      register: seed
+      until: (seed.resources[0].status.succeeded | default(0)) >= 1
+      retries: 60
+      delay: 5
+
+    - name: Group sync - configuration (from demo.env)
+      kubernetes.core.k8s:
+        namespace: "{{ idm_ns }}"
+        definition:
+          apiVersion: v1
+          kind: ConfigMap
+          metadata:
+            name: ldap-group-sync
+          data:
+            ldap-sync.yaml: "{{ lookup('ansible.builtin.template', playbook_dir ~ '/templates/ldap-sync.yaml.j2') }}"
+
+    - name: Group sync - service account, suspended CronJob, its role
+      kubernetes.core.k8s:
+        namespace: "{{ idm_ns }}"
+        src: "{{ playbook_dir }}/manifests/ldap-group-sync.yaml"
+
+    # ------------------------------------------------------------ the identity provider
+    - name: Identity provider - bind password in openshift-config
+      kubernetes.core.k8s:
+        namespace: openshift-config
+        definition:
+          apiVersion: v1
+          kind: Secret
+          metadata:
+            name: "{{ idp_name }}-bind"
+            labels:
+              app.kubernetes.io/part-of: demo2-admin
+          type: Opaque
+          data:
+            bindPassword: "{{ bind_secret.resources[0].data.password }}"
+
+    # oauth/cluster holds a list: write the other providers back unchanged,
+    # plus ours. Only written when ours is missing or different, because every
+    # change rolls the OAuth server (a few minutes).
+    - name: Identity provider - the demo's entry
+      ansible.builtin.set_fact:
+        demo_idp_wanted:
+          name: "{{ idp_name }}"
+          mappingMethod: claim
+          type: LDAP
+          ldap:
+            url: "{{ ldap_url }}/{{ ldap_users_dn }}?uid?sub?(objectClass=inetOrgPerson)"
+            insecure: "{{ ldap_url.startswith('ldap://') }}"
+            bindDN: "{{ ldap_bind_dn }}"
+            bindPassword: {name: "{{ idp_name }}-bind"}
+            attributes:
+              id: [dn]
+              preferredUsername: [uid]
+              name: [cn]
+              email: [mail]
+
+    - name: Identity provider - add {{ idp_name }} to oauth/cluster
+      kubernetes.core.k8s:
+        state: patched
+        merge_type: merge
+        definition:
+          apiVersion: config.openshift.io/v1
+          kind: OAuth
+          metadata:
+            name: cluster
+          spec:
+            identityProviders: "{{ other_idps + [demo_idp_wanted] }}"
+      when: demo_idp != [demo_idp_wanted]
+
+    # The proof that the provider works end to end, and the same login
+    # common/workspace.sh does: oc login -u dev1 -p ... (several password
+    # providers: the OAuth server tries each)
+    - name: Identity provider - wait until {{ edit_user }} and {{ view_user }} can log in
+      ansible.builtin.shell: |
+        set -eu
+        kc=$(mktemp)
+        trap 'rm -f "$kc"' EXIT
+        KUBECONFIG="$kc" oc login "{{ ocp_api }}" -u "{{ item }}" -p "{{ demo_user_password }}" \
+          --insecure-skip-tls-verify=true >/dev/null
+        KUBECONFIG="$kc" oc whoami
+      loop: ["{{ edit_user }}", "{{ view_user }}"]
+      register: login
+      until: login.rc == 0
+      retries: 40
+      delay: 15
+      changed_when: false
+
+    # ------------------------------------------------------------ the team app
+    # Only created when missing: re-running setup must not undo a run in
+    # progress (use reset.yml)
+    - name: Team app - present?
+      kubernetes.core.k8s_info:
+        api_version: apps/v1
+        kind: Deployment
+        namespace: "{{ ns }}"
+        name: webapp
+      register: webapp
+
+    - name: Team app - page, Deployment, Service, Route
+      kubernetes.core.k8s:
+        namespace: "{{ ns }}"
+        src: "{{ playbook_dir }}/manifests/webapp.yaml"
+      when: webapp.resources | length == 0
+
+    - name: Team app - wait for the rollout
+      kubernetes.core.k8s_info:
+        api_version: apps/v1
+        kind: Deployment
+        namespace: "{{ ns }}"
+        name: webapp
+      register: rollout
+      until: >-
+        rollout.resources | length > 0 and
+        (rollout.resources[0].status.availableReplicas | default(0)) == rollout.resources[0].spec.replicas
+      retries: 36
+      delay: 5
+
+    - name: Team app - Route
+      kubernetes.core.k8s_info:
+        api_version: route.openshift.io/v1
+        kind: Route
+        namespace: "{{ ns }}"
+        name: webapp
+      register: route
+
+    - name: Team app - answers at its Route
+      ansible.builtin.uri:
+        url: "https://{{ route.resources[0].spec.host }}/"
+        validate_certs: false
+      register: page
+      until: page.status == 200
+      retries: 12
+      delay: 5
+
+    - name: Ready
+      ansible.builtin.debug:
+        msg:
+          - "Directory (389 DS, IdM layout) in {{ idm_ns }}: dev1, dev2 in team-dev; ops1 in team-ops (password {{ demo_user_password }}); lockout after 3 failures"
+          - "OpenShift binds as {{ ldap_bind_dn }}"
+          - "Identity provider {{ idp_name }} added to oauth/cluster, next to: {{ other_idps | map(attribute='name') | join(', ') }}"
+          - "Project {{ ns }}: only {{ admin_user }} has access - groups are granted live"
+          - "Team app: https://{{ route.resources[0].spec.host }}/"
+          - "Next: verify.yml"

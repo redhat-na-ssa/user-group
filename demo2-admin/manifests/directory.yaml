@@ -1,0 +1,218 @@
+# The demo's stand-in for the corporate directory: 389 Directory Server - the
+# LDAP server inside Red Hat IdM - in project demo-idm, with its entries laid
+# out the way IdM lays them out (cn=users,cn=accounts / cn=groups,cn=accounts /
+# cn=sysaccounts,cn=etc). Created by setup.yml. Two generated passwords, in
+# Secrets made by setup:
+#   directory-admin  key "password"  cn=Directory Manager (the directory admin)
+#   ocp-bind         key "password"  uid=ocp-bind,cn=sysaccounts,cn=etc,...
+#                                    the system account OpenShift binds as
+# Not a production directory: plain LDAP (no TLS) on the cluster network only.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: directory
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: directory-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: directory
+  labels:
+    app: directory
+    app.kubernetes.io/part-of: demo2-admin
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: directory
+  template:
+    metadata:
+      labels:
+        app: directory
+    spec:
+      serviceAccountName: directory
+      containers:
+        - name: dirsrv
+          image: quay.io/389ds/dirsrv:latest
+          env:
+            - name: DS_DM_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: directory-admin, key: password}
+            - name: DS_SUFFIX_NAME
+              value: dc=demo,dc=example
+          ports:
+            - {name: ldap, containerPort: 3389}
+          readinessProbe:
+            tcpSocket: {port: 3389}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 20m, memory: 256Mi}
+            limits: {memory: 512Mi}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            # for ldapmodify -y: the "directory admin" (Parts 2 and 8, reset.yml)
+            - {name: admin, mountPath: /run/secrets/directory-admin, readOnly: true}
+            # seed.ldif, policy.ldif, reset.ldif
+            - {name: seed, mountPath: /seed, readOnly: true}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: directory-data}
+        - name: admin
+          secret: {secretName: directory-admin}
+        - name: seed
+          configMap: {name: directory-seed}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: directory
+spec:
+  selector:
+    app: directory
+  ports:
+    - {name: ldap, port: 3389, targetPort: ldap}
+---
+# The directory's content at the start: three people, two teams, the bind
+# account (its password is filled in by the seed job), and the password
+# policy. dev2 never logs in - the group sync still lists them (Part 3).
+#   seed.ldif    entries (loaded with ldapadd -c: existing ones are skipped)
+#   policy.ldif  password policy: lockout after 3 failed logins (Part 2)
+#   reset.ldif   teams as they start, ops1 unlocked (reset.yml; undoes Parts 2, 8)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: directory-seed
+data:
+  seed.ldif: |
+    dn: cn=accounts,dc=demo,dc=example
+    objectClass: top
+    objectClass: nsContainer
+    cn: accounts
+    aci: (targetattr="uid || cn || sn || givenName || displayName || mail || member || memberOf || objectClass")(version 3.0; acl "ocp-bind may read accounts"; allow (read, search, compare) userdn="ldap:///uid=ocp-bind,cn=sysaccounts,cn=etc,dc=demo,dc=example";)
+
+    dn: cn=users,cn=accounts,dc=demo,dc=example
+    objectClass: top
+    objectClass: nsContainer
+    cn: users
+
+    dn: cn=groups,cn=accounts,dc=demo,dc=example
+    objectClass: top
+    objectClass: nsContainer
+    cn: groups
+
+    dn: cn=etc,dc=demo,dc=example
+    objectClass: top
+    objectClass: nsContainer
+    cn: etc
+
+    dn: cn=sysaccounts,cn=etc,dc=demo,dc=example
+    objectClass: top
+    objectClass: nsContainer
+    cn: sysaccounts
+
+    dn: uid=ocp-bind,cn=sysaccounts,cn=etc,dc=demo,dc=example
+    objectClass: top
+    objectClass: account
+    objectClass: simpleSecurityObject
+    uid: ocp-bind
+    description: OpenShift - login and group sync (read only)
+    userPassword: @BIND_PASSWORD@
+
+    dn: uid=dev1,cn=users,cn=accounts,dc=demo,dc=example
+    objectClass: top
+    objectClass: person
+    objectClass: organizationalPerson
+    objectClass: inetOrgPerson
+    uid: dev1
+    cn: Dana Developer
+    sn: Developer
+    mail: dev1@demo.example
+    userPassword: welcome1
+
+    dn: uid=dev2,cn=users,cn=accounts,dc=demo,dc=example
+    objectClass: top
+    objectClass: person
+    objectClass: organizationalPerson
+    objectClass: inetOrgPerson
+    uid: dev2
+    cn: Drew Developer
+    sn: Developer
+    mail: dev2@demo.example
+    userPassword: welcome1
+
+    dn: uid=ops1,cn=users,cn=accounts,dc=demo,dc=example
+    objectClass: top
+    objectClass: person
+    objectClass: organizationalPerson
+    objectClass: inetOrgPerson
+    uid: ops1
+    cn: Oli Operator
+    sn: Operator
+    mail: ops1@demo.example
+    userPassword: welcome1
+
+    dn: cn=team-dev,cn=groups,cn=accounts,dc=demo,dc=example
+    objectClass: top
+    objectClass: groupOfNames
+    cn: team-dev
+    description: Application developers
+    member: uid=dev1,cn=users,cn=accounts,dc=demo,dc=example
+    member: uid=dev2,cn=users,cn=accounts,dc=demo,dc=example
+
+    dn: cn=team-ops,cn=groups,cn=accounts,dc=demo,dc=example
+    objectClass: top
+    objectClass: groupOfNames
+    cn: team-ops
+    description: Operations
+    member: uid=ops1,cn=users,cn=accounts,dc=demo,dc=example
+  # 389 DS global password policy (cn=config). IdM sets the same kind of rules
+  # with "ipa pwpolicy-mod" (--maxfail, --failinterval, --lockouttime).
+  policy.ldif: |
+    dn: cn=config
+    changetype: modify
+    replace: passwordLockout
+    passwordLockout: on
+    -
+    replace: passwordMaxFailure
+    passwordMaxFailure: 3
+    -
+    replace: passwordLockoutDuration
+    passwordLockoutDuration: 600
+    -
+    replace: passwordUnlock
+    passwordUnlock: on
+    -
+    replace: passwordResetFailureCount
+    passwordResetFailureCount: 600
+    -
+    replace: passwordMinLength
+    passwordMinLength: 8
+  reset.ldif: |
+    dn: cn=team-dev,cn=groups,cn=accounts,dc=demo,dc=example
+    changetype: modify
+    replace: member
+    member: uid=dev1,cn=users,cn=accounts,dc=demo,dc=example
+    member: uid=dev2,cn=users,cn=accounts,dc=demo,dc=example
+
+    dn: cn=team-ops,cn=groups,cn=accounts,dc=demo,dc=example
+    changetype: modify
+    replace: member
+    member: uid=ops1,cn=users,cn=accounts,dc=demo,dc=example
+
+    dn: uid=ops1,cn=users,cn=accounts,dc=demo,dc=example
+    changetype: modify
+    replace: passwordRetryCount
+    passwordRetryCount: 0
+    -
+    replace: accountUnlockTime

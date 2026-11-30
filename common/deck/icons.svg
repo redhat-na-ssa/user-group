@@ -195,4 +195,40 @@
   <symbol id="i-cloud" viewBox="0 0 100 100">
     <path d="M28,78 H74 A18,18 0 0 0 76,42 A24,24 0 0 0 30,38 A20,20 0 0 0 28,78 Z" fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/>
   </symbol>
+
+  <!-- group of people (a team, an OpenShift Group): three heads -->
+  <symbol id="i-group" viewBox="0 0 100 100">
+    <circle cx="50" cy="34" r="14" fill="none" stroke="currentColor" stroke-width="5"/>
+    <path d="M24,88 C24,62 76,62 76,88" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="20" cy="42" r="10" fill="none" stroke="currentColor" stroke-width="4"/>
+    <path d="M4,80 C4,64 22,60 30,64" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+    <circle cx="80" cy="42" r="10" fill="none" stroke="currentColor" stroke-width="4"/>
+    <path d="M96,80 C96,64 78,60 70,64" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+  </symbol>
+
+  <!-- key: a credential, a token, a role -->
+  <symbol id="i-key" viewBox="0 0 100 100">
+    <circle cx="30" cy="50" r="18" fill="none" stroke="currentColor" stroke-width="5"/>
+    <path d="M48,50 H92 M80,50 V66 M68,50 V62" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+
+  <!-- shield with a check: a security policy (SCC), admission -->
+  <symbol id="i-shield" viewBox="0 0 100 100">
+    <path d="M50,6 L86,20 V48 C86,72 70,88 50,95 C30,88 14,72 14,48 V20 Z" fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M34,50 L46,62 L68,38" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+
+  <!-- directory (LDAP, IdM, Active Directory): an address book -->
+  <symbol id="i-book" viewBox="0 0 100 100">
+    <rect x="20" y="8" width="64" height="84" rx="5" fill="none" stroke="currentColor" stroke-width="5"/>
+    <path d="M12,24 H26 M12,42 H26 M12,60 H26 M12,78 H26" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="54" cy="40" r="10" fill="none" stroke="currentColor" stroke-width="4"/>
+    <path d="M38,70 C38,54 70,54 70,70" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+  </symbol>
+
+  <!-- update / upgrade: two circular arrows -->
+  <symbol id="i-update" viewBox="0 0 100 100">
+    <path d="M82,40 A34,34 0 0 0 20,34 M18,60 A34,34 0 0 0 80,66" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>
+    <path d="M84,22 V42 H64 M16,78 V58 H36" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
 </svg>

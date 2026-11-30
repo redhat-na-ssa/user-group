@@ -1,0 +1,16 @@
+# Part 6 (admin): the legacy app's ServiceAccount - and nothing else - may use
+# SCC anyuid, in this project only. SCCs are granted with RBAC: the ClusterRole
+# system:openshift:scc:anyuid holds "use" on that SCC.
+# Console equivalent: none - this is a YAML-only change.
+#   oc create -f legacy-app-anyuid.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: legacy-app-anyuid
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:openshift:scc:anyuid
+subjects:
+  - kind: ServiceAccount
+    name: legacy-app

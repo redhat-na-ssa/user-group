@@ -1,0 +1,136 @@
+# Demo 2 - OpenShift admin: back to the start after a rehearsal or a run.
+#
+#   .venv/bin/ansible-playbook demo2-admin/reset.yml
+#
+# Not teardown + setup: that would remove and re-add the identity provider,
+# rolling the OAuth server twice (minutes, and every login on the cluster
+# hiccups). Instead it undoes what the demo parts create:
+#   Part 2  ops1 unlocked (in the directory)
+#   Part 3  the synced groups and the sync jobs
+#   Part 4  the group RoleBindings in demo-admin (also the console-made one)
+#   Part 5  ClusterRole pod-restarter and its RoleBinding
+#   Part 6  ClusterRoleBinding team-ops-cluster-reader
+#   Part 7  legacy-app: Deployment, ServiceAccount, SCC RoleBinding
+#   Part 8  dev1 back in team-dev, out of team-ops (in the directory)
+# and puts the team app back to two replicas. The users dev1/ops1 stay (they
+# are logged in on the presenter's terminals). Then run verify.yml.
+- name: Demo 2 - reset
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../common/vars.yml
+  tasks:
+    - name: Settings
+      ansible.builtin.include_tasks: tasks/settings.yml
+
+    # ------------------------------------------------------------ Parts 2, 8: the directory
+    - name: Directory pod
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Pod
+        namespace: "{{ idm_ns }}"
+        label_selectors: [app=directory]
+        field_selectors: [status.phase=Running]
+      register: dir_pod
+      failed_when: dir_pod.resources | length == 0
+
+    - name: Directory - teams as they start, ops1 unlocked (reset.ldif)
+      kubernetes.core.k8s_exec:
+        namespace: "{{ idm_ns }}"
+        pod: "{{ dir_pod.resources[0].metadata.name }}"
+        command: >-
+          ldapmodify -x -H ldap://localhost:3389 -D "cn=Directory Manager"
+          -y /run/secrets/directory-admin/password -f /seed/reset.ldif
+      changed_when: true
+
+    # ------------------------------------------------------------ Part 3: groups, sync jobs
+    - name: Sync jobs run during the demo
+      kubernetes.core.k8s_info:
+        api_version: batch/v1
+        kind: Job
+        namespace: "{{ idm_ns }}"
+      register: jobs
+
+    - name: Remove the sync jobs (the seed job stays)
+      kubernetes.core.k8s:
+        state: absent
+        api_version: batch/v1
+        kind: Job
+        namespace: "{{ idm_ns }}"
+        name: "{{ item }}"
+        delete_options:
+          propagationPolicy: Background
+      loop: "{{ jobs.resources | map(attribute='metadata.name') | reject('equalto', 'directory-seed') | list }}"
+
+    - name: Remove the synced groups
+      kubernetes.core.k8s:
+        state: absent
+        api_version: user.openshift.io/v1
+        kind: Group
+        name: "{{ item }}"
+      loop: "{{ demo_groups }}"
+
+    # ------------------------------------------------------------ Parts 4, 5, 7: project RBAC
+    - name: RoleBindings in {{ ns }}
+      kubernetes.core.k8s_info:
+        api_version: rbac.authorization.k8s.io/v1
+        kind: RoleBinding
+        namespace: "{{ ns }}"
+      register: rbs
+
+    # Anything bound to a group (Parts 4, 5 - whatever the console named it)
+    # plus the SCC grant of Part 7
+    - name: Remove the demo's RoleBindings
+      kubernetes.core.k8s:
+        state: absent
+        api_version: rbac.authorization.k8s.io/v1
+        kind: RoleBinding
+        namespace: "{{ ns }}"
+        name: "{{ item.metadata.name }}"
+      loop: "{{ rbs.resources }}"
+      loop_control:
+        label: "{{ item.metadata.name }}"
+      when: >-
+        item.metadata.name == 'legacy-app-anyuid' or
+        (item.subjects | default([]) | selectattr('kind', 'equalto', 'Group')
+         | map(attribute='name') | intersect(demo_groups) | length > 0)
+
+    - name: Remove legacy-app (Part 7)
+      kubernetes.core.k8s:
+        state: absent
+        api_version: "{{ item.api }}"
+        kind: "{{ item.kind }}"
+        namespace: "{{ ns }}"
+        name: legacy-app
+        wait: true
+      loop:
+        - {api: apps/v1, kind: Deployment}
+        - {api: v1, kind: ServiceAccount}
+      loop_control:
+        label: "{{ item.kind }}"
+
+    # ------------------------------------------------------------ Parts 5, 6: cluster RBAC
+    - name: Remove ClusterRoleBinding team-ops-cluster-reader (Part 6)
+      kubernetes.core.k8s:
+        state: absent
+        api_version: rbac.authorization.k8s.io/v1
+        kind: ClusterRoleBinding
+        name: team-ops-cluster-reader
+
+    - name: Remove ClusterRole pod-restarter (Part 5)
+      kubernetes.core.k8s:
+        state: absent
+        api_version: rbac.authorization.k8s.io/v1
+        kind: ClusterRole
+        name: pod-restarter
+
+    # ------------------------------------------------------------ the team app
+    - name: Team app back to its start (two replicas)
+      kubernetes.core.k8s:
+        namespace: "{{ ns }}"
+        src: "{{ playbook_dir }}/manifests/webapp.yaml"
+
+    - name: Done
+      ansible.builtin.debug:
+        msg: "Back at the start - next: verify.yml"

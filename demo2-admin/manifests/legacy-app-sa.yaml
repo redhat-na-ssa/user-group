@@ -1,0 +1,7 @@
+# Part 6 (dev1): an identity of its own for the legacy app. Creating a
+# ServiceAccount is in the edit role; giving it more rights is not.
+#   oc create -f legacy-app-sa.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: legacy-app

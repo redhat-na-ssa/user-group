@@ -1,0 +1,1699 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>OpenShift Administration: Identity and Access</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="images/redhat-hat.svg">
+  <link rel="stylesheet" href="../reveal/reset.css">
+  <link rel="stylesheet" href="../reveal/reveal.css">
+  <link rel="stylesheet" href="../reveal/plugin/highlight/monokai.css">
+  <link rel="stylesheet" href="../fonts/fonts.css">
+  <link rel="stylesheet" href="../common/theme.css">
+</head>
+<!-- deck title shows in every slide's footer -->
+<body data-deck-title="OpenShift Admin · Red Hat User Group for FAA">
+<div class="reveal"><div class="slides">
+
+<!-- SCAFFOLD (2026-11-30): the concept slides are complete; the demo parts
+     are a first draft, not yet run on the cluster. See DEMO-SCRIPT.md,
+     "Still to do". -->
+
+<!-- ================================================================ TITLE -->
+<section class="no-chrome title-slide" data-state="no-chrome">
+  <div class="logos">
+    <img src="images/redhat-logo.svg" alt="Red Hat">
+    <img class="faa" src="images/faa-seal.svg" alt="FAA" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'muted small',textContent:'[FAA logo]'}))">
+  </div>
+  <h1>OpenShift Administration</h1>
+  <p class="sub">Who can do what: identity and access · Red Hat User Group for FAA</p>
+  <p class="meta">Date to be set</p>
+  <aside class="notes">
+    Put this up while people join. Once you start: welcome everyone, thank
+    them for their time, and say what the next half hour looks like - a few
+    slides, then a live demo, mostly in the web console.
+
+    This is the admin session. Several admin topics - networking, storage,
+    quotas - already had sessions of their own, so today we'll only point at
+    those, and spend the time on one question every platform team gets
+    asked daily: who can do what on this cluster, and how do you change it?
+    How people log in with the directory you already have, how teams get
+    access to projects or to the whole cluster, how applications get
+    identities of their own - and what happens when someone changes jobs.
+
+    Questions are welcome at any time; anything we can't answer on the spot
+    gets written down and answered afterwards. The deck stays online - link
+    and QR code on the last slide.
+  </aside>
+</section>
+
+<!-- ================================================================ WHO WE ARE (TEAM)
+     From branding/"Who We Are - Red Hat Customer Success.odp" -->
+<section class="services">
+  <p class="kicker">Who we are - Red Hat Customer Success</p>
+  <h2>Enable FAA to get more value out of Red Hat technologies</h2>
+  <div class="cards">
+    <div class="card">
+      <svg viewBox="0 0 100 100"><use href="#i-checklist" class="white"/></svg>
+      <h3>Best Practices &amp; Enablement</h3>
+      <p>Operational best practices to build team knowledge and <span class="nowrap">self-sufficiency</span></p>
+    </div>
+    <div class="card">
+      <svg viewBox="0 0 100 100"><use href="#i-sitemap" class="white"/></svg>
+      <h3>Architecture Review</h3>
+      <p>Validate system design prior to deployment</p>
+    </div>
+    <div class="card">
+      <svg viewBox="0 0 100 100"><use href="#i-headset" class="white"/></svg>
+      <h3>Remote Advisory-Only Support</h3>
+      <p>Screen-sharing consultation and recommendations without <span class="nowrap">hands-on-keyboard</span> activity</p>
+    </div>
+  </div>
+  <aside class="notes">
+    What Red Hat Customer Success does for FAA, in three parts. Best
+    practices and enablement - sessions like this one, aimed at building the
+    team's own knowledge. Architecture reviews - bring us a design before it
+    goes into production and we'll validate it with you; an access model
+    (which directory groups get which roles, who may create projects) is a
+    good example. Remote advisory support - we join a screen share, look at
+    the problem with you and recommend what to do, with your hands on the
+    keyboard.
+
+    Keep this short if the audience has seen it in earlier sessions.
+  </aside>
+</section>
+
+<!-- ================================================================ WHAT TO EXPECT
+     From branding/"FAA OpenShift User Group.odp" (light layout, redone dark) -->
+<section class="services">
+  <h2>What to expect - OpenShift User Group</h2>
+  <p class="lead">Fostering collaboration, sharing best practices, and maximizing platform value across engineering and operations</p>
+  <p class="bar"><svg viewBox="0 0 100 100"><use href="#i-clock"/></svg><b>60-minute monthly session</b><span class="sep">|</span><span>Facilitated by Red Hat Customer Success</span></p>
+  <div class="cards">
+    <div class="card">
+      <h3>Product Updates</h3>
+      <p>Roadmap and upcoming features</p>
+    </div>
+    <div class="card">
+      <h3>Operations Best Practices</h3>
+      <p>Practical, tailored best practices. <strong>Suggestions on topics welcome.</strong></p>
+    </div>
+    <div class="card">
+      <h3>Ask the Experts</h3>
+      <p>Q&amp;A, whiteboarding and high-level debugging</p>
+    </div>
+  </div>
+  <aside class="notes">
+    The usual reminder of the format: a few minutes of product news, the
+    main topic as a live demo, then time for your questions and problems.
+
+    Today is the admin overview you asked for. Three of its topics turned
+    into whole sessions already - the next slide points at them - so today
+    is about identity and access.
+  </aside>
+</section>
+
+<!-- ================================================================ AGENDA
+     The wrap-up slide ("What we just did") says the same in OpenShift terms. -->
+<section>
+  <h2>What we will cover today</h2>
+  <p class="subheading">Who can do what - and how to change it</p>
+  <ul>
+    <li>Logging in with the accounts you already have</li>
+    <li>Your password rules apply here too</li>
+    <li>Giving access to teams, not to individuals</li>
+    <li>Exactly the rights a job needs - in one project, or everywhere</li>
+    <li>Applications have identities too - and limits on what they may do</li>
+    <li>When someone changes jobs: one change, in one place</li>
+    <li>Briefly: running the platform - updates, add-ons, monitoring</li>
+  </ul>
+  <aside class="notes">
+    The plan, in plain words. First, logging in: people shouldn't need yet
+    another password - OpenShift can use the directory you already run,
+    and the directory's rules - password length, lockout - apply to
+    OpenShift logins as well. Then access: we give it to teams, the same groups the directory already
+    has, so that adding a person to a team is all it takes. We'll give one
+    team exactly what its job needs and nothing more, first in a single
+    project and then across the whole cluster.
+
+    Applications get identities of their own too, and there's a separate
+    set of rules for what a container may do on the server it runs on -
+    for example, run as root. Then the payoff: someone changes jobs, we make
+    one change in the directory, and their access in OpenShift follows.
+    Finally, briefly, the rest of the admin's day job: keeping the platform
+    up to date, adding software to it, and watching it.
+    The wrap-up slide lists the same points in OpenShift terms.
+  </aside>
+</section>
+
+<!-- ================================================================ RECAP: ALREADY COVERED
+     Links are relative: they work on GitHub Pages and on the cluster's slide site -->
+<section class="services">
+  <p class="kicker">The admin overview - already covered</p>
+  <h2>Three admin topics had a session of their own</h2>
+  <div class="cards">
+    <div class="card">
+      <svg viewBox="0 0 100 100"><use href="#i-router"/></svg>
+      <h3>Networking</h3>
+      <p>Pod and Service networks, Multus and NADs, user-defined networks, VMs on the LAN</p>
+      <a class="deck-link" href="../demo6-networking/" target="_blank">OpenShift Networking</a>
+    </div>
+    <div class="card">
+      <svg viewBox="0 0 100 100"><use href="#i-disk"/></svg>
+      <h3>Storage</h3>
+      <p>PV and PVC, CSI, OpenShift Data Foundation, snapshots, backup with OADP</p>
+      <a class="deck-link" href="../demo4-storage/" target="_blank">OpenShift Storage</a>
+    </div>
+    <div class="card">
+      <svg viewBox="0 0 100 100"><use href="#i-gauge"/></svg>
+      <h3>Resources &amp; quotas</h3>
+      <p>Requests and limits, quotas, overcommit, right-sizing, project defaults</p>
+      <a class="deck-link" href="../demo3-resources/" target="_blank">Resource Management</a>
+    </div>
+  </div>
+  <aside class="notes">
+    Thirty seconds, no more. The original plan for this session was a tour
+    of everything an OpenShift admin does. Three of those topics turned out
+    big enough for sessions of their own, and they're online - the links on
+    this slide open those decks, commands and backup screenshots included.
+
+    Networking: how pods and VMs get on the network, and onto your VLANs.
+    Storage: persistent volumes, ODF, snapshots and backups. Resources:
+    requests, limits and quotas - who gets how much of the cluster. Today
+    is the other half of that last one: not how MUCH a team may use, but
+    WHAT it may do.
+  </aside>
+</section>
+
+<!-- ================================================================ CONCEPTS: WHO ARE YOU, WHAT MAY YOU DO
+     Overview; the details are vertical slides (DOWN), optional -->
+<section>
+<section>
+  <h2>Who are you, and what may you do?</h2>
+  <p class="subheading">Every click in the console and every oc command takes the same path</p>
+  <svg class="diagram" viewBox="0 0 1600 600" style="max-width:1600px" aria-label="A person logs in through an identity provider, gets a token from the OAuth server, then every API request passes authentication, authorization (RBAC) and admission (SCC) checks">
+    <!-- the person -->
+    <use href="#i-user" x="30" y="150" width="130" height="130"/>
+    <text class="dg-small" x="95" y="310">dev1</text>
+    <path class="dg-line" d="M170,215 H250" marker-end="url(#dg-arrow)"/>
+    <!-- log in -->
+    <rect class="dg-panel" x="260" y="60" width="380" height="310" rx="14"/>
+    <text class="dg-label" x="450" y="100">1 · LOG IN</text>
+    <use href="#i-book" x="290" y="130" width="100" height="100"/>
+    <text class="dg-small left" x="405" y="170">identity provider</text>
+    <text class="dg-small left" x="405" y="198">htpasswd · LDAP · OIDC</text>
+    <use href="#i-key" x="290" y="250" width="100" height="100"/>
+    <text class="dg-small left" x="405" y="290">OAuth server</text>
+    <text class="dg-small left" x="405" y="318">hands out a token</text>
+    <path class="dg-line" d="M650,215 H730" marker-end="url(#dg-arrow)"/>
+    <!-- the API server -->
+    <rect class="dg-box" x="740" y="20" width="830" height="390" rx="16"/>
+    <text class="dg-label left" x="766" y="56">2 · EVERY REQUEST - THE API SERVER</text>
+    <rect class="dg-panel" x="770" y="90" width="240" height="280" rx="12"/>
+    <use href="#i-user" x="840" y="110" width="100" height="100"/>
+    <text class="dg-title" x="890" y="250">Authentication</text>
+    <text class="dg-small" x="890" y="285">Who are you?</text>
+    <text class="dg-small" x="890" y="315">user + groups</text>
+    <path class="dg-line" d="M1015,230 H1045" marker-end="url(#dg-arrow)"/>
+    <rect class="dg-panel" x="1050" y="90" width="240" height="280" rx="12" style="stroke:#ee0000"/>
+    <use href="#i-lock" x="1120" y="110" width="100" height="100"/>
+    <text class="dg-title" x="1170" y="250">Authorization</text>
+    <text class="dg-small" x="1170" y="285">May you do this, here?</text>
+    <text class="dg-small" x="1170" y="315">RBAC: roles, bindings</text>
+    <path class="dg-line" d="M1295,230 H1325" marker-end="url(#dg-arrow)"/>
+    <rect class="dg-panel" x="1330" y="90" width="220" height="280" rx="12"/>
+    <use href="#i-shield" x="1390" y="110" width="100" height="100"/>
+    <text class="dg-title" x="1440" y="250">Admission</text>
+    <text class="dg-small" x="1440" y="285">Is this pod allowed?</text>
+    <text class="dg-small" x="1440" y="315">SCC, quota</text>
+    <!-- bottom line -->
+    <text class="dg-small" x="450" y="430">once per session</text>
+    <text class="dg-small" x="1155" y="450">on every click and every command - nothing is cached in the console</text>
+    <rect class="dg-panel" x="260" y="490" width="1310" height="80" rx="12"/>
+    <text class="dg-small" x="915" y="537">Applications (service accounts) skip step 1: they get a token from OpenShift itself</text>
+  </svg>
+  <aside class="notes">
+    One picture for the whole session. Before you can do anything, you log
+    in. OpenShift doesn't keep passwords itself, except in the simplest
+    setup - it asks an identity provider: an htpasswd file, your LDAP
+    directory (Red Hat IdM, Active Directory), or a single sign-on service
+    that speaks OpenID Connect. If the provider says yes, OpenShift's OAuth
+    server hands you a token. The console and oc both use that token from
+    then on.
+
+    Then every single request - every click, every command - goes through
+    three checks in the API server. Authentication: whose token is this?
+    The answer is a user name plus the groups that user is in. Authorization:
+    may this user, with these groups, do this verb on this kind of object in
+    this project? That's RBAC - roles and bindings - most of today's demo.
+    Admission: even if you may create a pod, is THIS pod acceptable - may it
+    run as root, use the host network, exceed the quota? Security context
+    constraints, SCCs, decide the first part. Applications skip the login:
+    OpenShift gives their service accounts tokens directly.
+
+    Press DOWN for each of these in detail if the audience wants it;
+    otherwise go RIGHT.
+  </aside>
+</section>
+
+<!-- Identity providers -->
+<section>
+  <div class="term">
+    <div>
+      <h2>Identity provider</h2>
+      <p class="def">Who checks the password. OpenShift asks; it doesn't store passwords (except htpasswd). Several at once - one button each on the login page.</p>
+      <p class="where">In the demo: <b>Parts 1, 2</b></p>
+    </div>
+    <svg class="diagram" viewBox="0 0 800 560" aria-label="The login page with one button per identity provider: htpasswd, LDAP, OpenID Connect">
+      <rect class="dg-panel" x="40" y="20" width="420" height="380" rx="14"/>
+      <text class="dg-label" x="250" y="60">LOGIN PAGE</text>
+      <rect class="dg-panel" x="80" y="90" width="340" height="70" rx="10"/>
+      <text class="dg-title" x="250" y="134">htpasswd</text>
+      <rect class="dg-panel" x="80" y="180" width="340" height="70" rx="10" style="stroke:#ee0000"/>
+      <text class="dg-title" x="250" y="224">LDAP</text>
+      <rect class="dg-panel" x="80" y="270" width="340" height="70" rx="10"/>
+      <text class="dg-title" x="250" y="314">OpenID Connect</text>
+      <path class="dg-line grey" d="M425,125 H520" marker-end="url(#dg-arrow-grey)"/>
+      <path class="dg-line" d="M425,215 H520" marker-end="url(#dg-arrow)"/>
+      <path class="dg-line grey" d="M425,305 H520" marker-end="url(#dg-arrow-grey)"/>
+      <use href="#i-doc" class="grey" x="530" y="90" width="70" height="70"/>
+      <text class="dg-small left" x="610" y="132">a file of users</text>
+      <use href="#i-book" x="530" y="180" width="70" height="70"/>
+      <text class="dg-small left" x="610" y="212">IdM, Active</text>
+      <text class="dg-small left" x="610" y="236">Directory</text>
+      <use href="#i-cloud" class="grey" x="530" y="270" width="70" height="70"/>
+      <text class="dg-small left" x="610" y="302">Keycloak, Entra ID</text>
+      <text class="dg-small left" x="610" y="326">- SSO, MFA</text>
+      <text class="dg-small" x="400" y="460">kubeadmin: the install-time emergency login</text>
+      <text class="dg-small" x="400" y="490">- remove it once a provider and a cluster-admin exist</text>
+    </svg>
+  </div>
+  <aside class="notes">
+    The identity provider answers one question: is this really dev1? It's
+    configured in one cluster object, oauth/cluster, as a list - you can
+    have several at once, and each becomes a button on the login page.
+    htpasswd is a file of users and password hashes stored in the cluster:
+    fine for a lab or a break-glass account, not for a team. LDAP talks to
+    your directory - Red Hat Identity Management or Active Directory: same
+    passwords as everywhere else, and disabling the account in the
+    directory disables it here. OpenID Connect hands the login to a single
+    sign-on service - Red Hat build of Keycloak, Entra ID - which is where
+    multi-factor authentication lives. There are others (GitHub, GitLab,
+    Google, request headers), less common on premises.
+
+    The kubeadmin user is created at install time as an emergency login.
+    Best practice: once a real provider works and someone in it has
+    cluster-admin, delete the kubeadmin secret. Our lab cluster already has.
+  </aside>
+</section>
+
+<!-- Users, identities, groups -->
+<section>
+  <div class="term">
+    <div>
+      <h2>User, identity, group</h2>
+      <p class="def">A User is created at the first login, an Identity records which provider vouched for it. A Group is a list of user names - usually copied from the directory.</p>
+      <p class="where">In the demo: <b>Parts 1, 3, 8</b></p>
+    </div>
+    <svg class="diagram" viewBox="0 0 800 560" aria-label="Directory with people and groups; group sync copies groups to OpenShift Groups; a login creates a User and an Identity">
+      <rect class="dg-box grey" x="20" y="20" width="300" height="520" rx="12"/>
+      <text class="dg-label" x="170" y="56">THE DIRECTORY</text>
+      <use href="#i-book" x="110" y="80" width="120" height="120"/>
+      <text class="dg-mono" x="50" y="250">uid=dev1</text>
+      <text class="dg-mono" x="50" y="280">uid=dev2</text>
+      <text class="dg-mono" x="50" y="310">uid=ops1</text>
+      <text class="dg-mono" x="50" y="370">cn=team-dev</text>
+      <text class="dg-mono" x="50" y="400">cn=team-ops</text>
+      <rect class="dg-box" x="460" y="20" width="320" height="520" rx="12"/>
+      <text class="dg-label" x="620" y="56">OPENSHIFT</text>
+      <use href="#i-user" x="490" y="90" width="80" height="80"/>
+      <text class="dg-small left" x="585" y="122">User dev1</text>
+      <text class="dg-small left" x="585" y="150">+ Identity</text>
+      <use href="#i-group" x="490" y="330" width="90" height="90"/>
+      <text class="dg-small left" x="595" y="365">Group team-dev</text>
+      <text class="dg-small left" x="595" y="393">dev1, dev2</text>
+      <path class="dg-line" d="M220,260 C340,260 360,130 480,130" marker-end="url(#dg-arrow)"/>
+      <text class="dg-small" x="390" y="185">login</text>
+      <path class="dg-line" d="M220,385 H480" marker-end="url(#dg-arrow)"/>
+      <text class="dg-small" x="390" y="370">group sync</text>
+      <text class="dg-small" x="620" y="480">or groups in the</text>
+      <text class="dg-small" x="620" y="505">OIDC login token</text>
+    </svg>
+  </div>
+  <aside class="notes">
+    Three object types, all cluster-wide. A User appears the first time
+    someone logs in - you don't create users in OpenShift, the provider does
+    that for you. Next to it an Identity records which provider vouched for
+    it: "demo-directory, entry uid=dev1". The mapping method decides what
+    happens if two providers know the same name; the default, claim, simply
+    refuses the second one.
+
+    A Group is just a list of user names. You can create groups by hand,
+    but then you maintain team membership in two places. Better: copy the
+    directory's groups. For LDAP, oc adm groups sync does that - run on a
+    schedule, as a CronJob, it keeps OpenShift's groups equal to the
+    directory's. With an OpenID Connect provider the groups can come in the
+    login token instead. Either way, the directory stays the one place where
+    you change who is in which team.
+  </aside>
+</section>
+
+<!-- Roles -->
+<section>
+  <div class="term">
+    <div>
+      <h2>Role</h2>
+      <p class="def">A list of rules: these verbs, on these kinds of objects. Nothing about who - that's the binding. A Role lives in one project; a ClusterRole is defined once for the cluster.</p>
+      <p class="where">In the demo: <b>Part 5</b></p>
+    </div>
+    <svg class="diagram" viewBox="0 0 800 560" aria-label="A role is a table of resources and verbs, for example the pod-restarter role">
+      <rect class="dg-panel" x="20" y="20" width="760" height="420" rx="14" style="stroke:#ee0000"/>
+      <use href="#i-key" x="50" y="40" width="80" height="80"/>
+      <text class="dg-title left" x="150" y="90">ClusterRole pod-restarter</text>
+      <text class="dg-label left" x="60" y="160">RESOURCE</text>
+      <text class="dg-label left" x="370" y="160">VERBS</text>
+      <path class="dg-line grey" d="M50,175 H750"/>
+      <text class="dg-mono" x="60" y="215">pods</text>
+      <text class="dg-mono" x="370" y="215">get list watch delete</text>
+      <text class="dg-mono" x="60" y="260">pods/log</text>
+      <text class="dg-mono" x="370" y="260">get</text>
+      <text class="dg-mono" x="60" y="305">deployments</text>
+      <text class="dg-mono" x="370" y="305">get list watch</text>
+      <text class="dg-mono" x="60" y="350">deployments/scale</text>
+      <text class="dg-mono" x="370" y="350">get update patch</text>
+      <text class="dg-small left" x="60" y="410">no rule = no access: there is no "deny"</text>
+      <text class="dg-small" x="400" y="500">verbs: get list watch create update patch delete</text>
+      <text class="dg-small" x="400" y="530">+ special ones: use (an SCC), impersonate, bind, escalate</text>
+    </svg>
+  </div>
+  <aside class="notes">
+    A role says WHAT, never WHO. It's a list of rules, each one "these verbs
+    on these resources". Everything not listed is denied - RBAC has no deny
+    rules, only grants, so roles add up: a user's rights are the sum of all
+    the roles bound to them and their groups.
+
+    The verbs map to what you do: get, list and watch are reading; create,
+    update, patch, delete are changing. Some resources have sub-resources -
+    pods/log to read logs, deployments/scale to scale without being able to
+    change anything else in the deployment. That's what makes a tight role
+    like this one possible: an on-call operator may restart pods and scale,
+    and nothing else. A Role is defined inside one project; a ClusterRole is
+    defined once for the whole cluster - which does NOT yet mean it applies
+    to the whole cluster. That depends on how you bind it: next slide.
+  </aside>
+</section>
+
+<!-- Bindings: the scope matrix -->
+<section>
+  <div class="term">
+    <div>
+      <h2>Binding</h2>
+      <p class="def">Who gets a role, and where. A RoleBinding grants it in one project; a ClusterRoleBinding grants it everywhere.</p>
+      <p class="where">In the demo: <b>Parts 4, 5, 6</b></p>
+    </div>
+    <svg class="diagram" viewBox="0 0 800 560" aria-label="Three combinations: Role with RoleBinding, one project; ClusterRole with RoleBinding, one project, role defined once; ClusterRole with ClusterRoleBinding, the whole cluster">
+      <use href="#i-group" x="20" y="20" width="90" height="90"/>
+      <text class="dg-small left" x="120" y="60">a user, a group or a service account</text>
+      <text class="dg-small left" x="120" y="88">+ a role = a binding</text>
+      <rect class="dg-panel" x="20" y="140" width="760" height="110" rx="12"/>
+      <text class="dg-title left" x="45" y="182">Role + RoleBinding</text>
+      <text class="dg-small left" x="45" y="218">one project - a role only that project needs</text>
+      <rect class="dg-panel" x="20" y="270" width="760" height="110" rx="12" style="stroke:#ee0000"/>
+      <text class="dg-title left" x="45" y="312">ClusterRole + RoleBinding</text>
+      <text class="dg-small left" x="45" y="348">one project - the role is defined once, reused per project</text>
+      <rect class="dg-panel" x="20" y="400" width="760" height="110" rx="12"/>
+      <text class="dg-title left" x="45" y="442">ClusterRole + ClusterRoleBinding</text>
+      <text class="dg-small left" x="45" y="478">the whole cluster - every project, and nodes, operators ...</text>
+      <text class="dg-mono" x="620" y="182">rare</text>
+      <text class="dg-mono" x="590" y="312">the usual way</text>
+      <text class="dg-mono" x="590" y="442">platform team</text>
+    </svg>
+  </div>
+  <aside class="notes">
+    The binding is the WHO and the WHERE. It ties one role to subjects -
+    users, groups or service accounts - and its own kind sets the scope. A
+    RoleBinding lives in a project and grants the role only there. A
+    ClusterRoleBinding grants it everywhere, including cluster-level things
+    like nodes and operators.
+
+    The combination people miss is the middle one: a ClusterRole bound with
+    a RoleBinding. The role is defined once - admin, edit, view are all
+    ClusterRoles - and each project grants it to whoever it wants. That's
+    the normal way: "team-dev has edit in their project" is the built-in
+    edit ClusterRole plus a RoleBinding in that project. A Role defined in a
+    single project is rarely worth it. ClusterRoleBindings are for the
+    platform team and for auditors, and they're worth reviewing regularly:
+    oc get clusterrolebindings -o wide.
+  </aside>
+</section>
+
+<!-- Built-in roles -->
+<section>
+  <h2>The built-in roles</h2>
+  <p class="subheading">Most needs are covered - add your own only for the gaps</p>
+  <table class="compare">
+    <thead><tr><th>Role</th><th>Usually bound</th><th>May</th></tr></thead>
+    <tbody>
+      <tr><td><code>cluster-admin</code></td><td>cluster-wide</td><td>Everything - the platform team, a few people</td></tr>
+      <tr><td><code>cluster-reader</code></td><td>cluster-wide</td><td>Read everything except Secrets - operations, auditors</td></tr>
+      <tr><td><code>admin</code></td><td>per project</td><td>Everything in the project, including who has access</td></tr>
+      <tr><td><code>edit</code></td><td>per project</td><td>Change applications and read Secrets - not access, not quotas</td></tr>
+      <tr><td><code>view</code></td><td>per project</td><td>Read everything except Secrets</td></tr>
+      <tr><td><code>self-provisioner</code></td><td>all logged-in users</td><td>Create new projects (and become their admin)</td></tr>
+    </tbody>
+  </table>
+  <aside class="notes">
+    You'll rarely need more than these. cluster-admin can do anything,
+    anywhere - keep that list short and bound to a group, so it's audited in
+    the directory. cluster-reader sees the whole cluster but no Secrets: a
+    good fit for operations dashboards and auditors.
+
+    In a project: admin is the project owner - can do everything there,
+    including granting access to others, but nothing outside the project.
+    edit is the developer role: deploy, change, scale, read Secrets - but
+    can't give anybody access, and can't change quotas or limits. view
+    reads everything except Secrets. We saw these three in the
+    fundamentals session for single users; today they go to groups.
+
+    self-provisioner is the one to have an opinion about: by default every
+    logged-in user may create projects and becomes admin of them. Some sites
+    like that; many remove it and create projects by request or through
+    GitOps. Part 6 shows where it's set. Custom roles fill the gaps - like
+    our pod-restarter.
+  </aside>
+</section>
+
+<!-- Service accounts -->
+<section>
+  <div class="term">
+    <div>
+      <h2>Service account</h2>
+      <p class="def">An identity for software: pipelines, operators, your applications. Every project has a <code>default</code> one; give an application its own when it needs rights.</p>
+      <p class="where">In the demo: <b>Part 7</b> (and the group sync job)</p>
+    </div>
+    <svg class="diagram" viewBox="0 0 800 560" aria-label="A pod runs as a service account; its token is mounted in the pod; roles are bound to the service account like to a user">
+      <rect class="dg-box" x="20" y="20" width="460" height="400" rx="14"/>
+      <text class="dg-label left" x="45" y="56">PROJECT DEMO-ADMIN</text>
+      <use href="#i-pod" x="60" y="100" width="130" height="130"/>
+      <text class="dg-small" x="125" y="260">legacy-app</text>
+      <path class="dg-line" d="M195,165 H275" marker-end="url(#dg-arrow)"/>
+      <use href="#i-key" x="285" y="110" width="110" height="110"/>
+      <text class="dg-small" x="340" y="260">ServiceAccount</text>
+      <text class="dg-small" x="340" y="285">legacy-app</text>
+      <text class="dg-small left" x="60" y="340">token mounted in the pod,</text>
+      <text class="dg-small left" x="60" y="368">renewed by OpenShift</text>
+      <path class="dg-line" d="M400,165 H560" marker-end="url(#dg-arrow)"/>
+      <rect class="dg-panel" x="570" y="90" width="210" height="150" rx="12" style="stroke:#ee0000"/>
+      <text class="dg-title" x="675" y="150">RoleBinding</text>
+      <text class="dg-small" x="675" y="185">roles, SCCs -</text>
+      <text class="dg-small" x="675" y="210">like any user</text>
+      <text class="dg-mono" x="20" y="500">system:serviceaccount:demo-admin:legacy-app</text>
+    </svg>
+  </div>
+  <aside class="notes">
+    People aren't the only ones calling the API. A pipeline that deploys,
+    an operator that manages a database, an application that reads a
+    ConfigMap - they all need an identity, and that's a service account.
+    It lives in a project; its full name is
+    system:serviceaccount:project:name, and that's how it shows up in
+    bindings and audit logs. OpenShift mounts a short-lived token into
+    every pod that runs as it, and renews it.
+
+    Every project has a service account called default, with almost no
+    rights. Don't give default more rights - every pod in the project uses
+    it. When an application needs something extra, give it its own service
+    account and bind the extra role to that. Our group sync job is an
+    example: its own service account, allowed to manage Groups and nothing
+    else. You saw another one in the fundamentals session: the pipeline
+    service account with edit in the project.
+  </aside>
+</section>
+
+<!-- SCC -->
+<section>
+  <div class="term">
+    <div>
+      <h2>Security context constraints</h2>
+      <p class="def">What a pod may do on its node: run as root, use host ports or files, add capabilities. Checked when the pod is created; granted with RBAC (verb <code>use</code>).</p>
+      <p class="where">In the demo: <b>Part 7</b></p>
+    </div>
+    <svg class="diagram" viewBox="0 0 800 560" aria-label="Admission picks the most restrictive SCC that the pod's service account may use and that fits the pod: restricted-v2 by default, anyuid, privileged">
+      <use href="#i-pod-new" x="20" y="200" width="110" height="110"/>
+      <text class="dg-small" x="75" y="340">new pod</text>
+      <path class="dg-line" d="M140,255 H215" marker-end="url(#dg-arrow)"/>
+      <use href="#i-shield" x="225" y="195" width="120" height="120"/>
+      <text class="dg-small" x="285" y="345">admission</text>
+      <path class="dg-line" d="M350,255 C400,255 400,110 455,110" marker-end="url(#dg-arrow)"/>
+      <path class="dg-line" d="M350,255 H455" marker-end="url(#dg-arrow)"/>
+      <path class="dg-line grey" d="M350,255 C400,255 400,400 455,400" marker-end="url(#dg-arrow-grey)"/>
+      <rect class="dg-panel" x="465" y="60" width="315" height="100" rx="12" style="stroke:#ee0000"/>
+      <text class="dg-title left" x="490" y="102">restricted-v2</text>
+      <text class="dg-small left" x="490" y="135">everyone - random UID, no root</text>
+      <rect class="dg-panel" x="465" y="205" width="315" height="100" rx="12"/>
+      <text class="dg-title left" x="490" y="247">anyuid</text>
+      <text class="dg-small left" x="490" y="280">any UID, root included</text>
+      <rect class="dg-panel" x="465" y="350" width="315" height="100" rx="12"/>
+      <text class="dg-title left" x="490" y="392">privileged</text>
+      <text class="dg-small left" x="490" y="425">everything - node agents</text>
+      <text class="dg-small" x="400" y="520">the pod gets the most restrictive SCC it is allowed and fits</text>
+    </svg>
+  </div>
+  <aside class="notes">
+    RBAC decides whether you may create a pod. Security context
+    constraints decide whether THIS pod may run: as which user, with which
+    Linux capabilities, with access to the host's network, ports or files.
+    They're checked at admission - when the pod is created - against the
+    SCCs available to the pod's service account, and the pod gets the most
+    restrictive one that fits it. The pod's annotation openshift.io/scc
+    says which.
+
+    By default everything gets restricted-v2: a random, non-root UID per
+    project, no extra capabilities. That's why many Docker Hub images that
+    assume root fail on OpenShift at first. The fix is not to make the
+    project privileged: give that one workload its own service account and
+    grant it a looser SCC - anyuid if it really needs root, nonroot if it
+    needs a fixed UID. Granting is plain RBAC: the verb "use" on the SCC,
+    packaged in ClusterRoles like system:openshift:scc:anyuid. privileged
+    is for node agents - storage and network drivers, monitoring - never for
+    applications or people. Kubernetes Pod Security admission runs as well;
+    OpenShift sets its labels per project to match.
+  </aside>
+</section>
+</section>
+
+<!-- ================================================================ RUNNING THE PLATFORM
+     Brief: "System Upgrade", "internal registry", "Installing/managing
+     operators", "Monitoring/observability" - concept slides only. One
+     overview on the main path; the details are vertical slides (DOWN):
+     updates, mirror registry, operators, monitoring. -->
+<section>
+<section class="services">
+  <p class="kicker">Running the platform - briefly</p>
+  <h2>Built in: updates, add-ons, monitoring</h2>
+  <div class="cards">
+    <div class="card">
+      <svg viewBox="0 0 100 100"><use href="#i-update"/></svg>
+      <h3>Updates</h3>
+      <p>One version for the whole platform. You pick the <strong>channel</strong>, the version and the moment - from Red Hat, or <strong>your own mirror</strong></p>
+    </div>
+    <div class="card">
+      <svg viewBox="0 0 100 100"><use href="#i-hex"/></svg>
+      <h3>Operators</h3>
+      <p>Add-ons from <strong>OperatorHub</strong>: installed, updated and removed by OLM - each on its own channel</p>
+    </div>
+    <div class="card">
+      <svg viewBox="0 0 100 100"><use href="#i-gauge"/></svg>
+      <h3>Monitoring</h3>
+      <p>Prometheus and alerts <strong>built in</strong> for the platform - and, when switched on, for your own applications</p>
+    </div>
+  </div>
+  <aside class="notes">
+    One slide for the rest of the admin's day job - each of these could
+    be a session of its own, so only the idea today. Updates: the platform
+    updates itself as one unit; you choose the channel, the version and
+    when - straight from Red Hat, or from a mirror registry you run.
+    Operators: everything beyond the core - Pipelines, ODF, Virtualization,
+    GitOps - is an operator from OperatorHub, installed and kept up to date
+    by the Operator Lifecycle Manager. Monitoring: every cluster comes with
+    Prometheus, Alertmanager and dashboards for the platform itself, and
+    can monitor your own applications too.
+
+    Press DOWN for one slide on each - updates, the mirror registry,
+    operators, monitoring - if the audience wants them; otherwise go RIGHT
+    to the demo. Optional Part 9 shows where each of them lives in the
+    console.
+  </aside>
+</section>
+
+<!-- Updates -->
+<section>
+  <h2>Keeping the cluster up to date</h2>
+  <p class="subheading">The cluster updates itself - you choose the channel, the version and the moment</p>
+  <svg class="diagram" viewBox="0 0 1600 560" style="max-width:1600px" aria-label="The update service offers versions per channel; the Cluster Version Operator updates the cluster operators, then the nodes; add-on operators update through OLM on their own channels">
+    <use href="#i-cloud" class="grey" x="30" y="60" width="150" height="150"/>
+    <text class="dg-small" x="105" y="235">update service</text>
+    <text class="dg-small" x="105" y="262">stable · fast · eus</text>
+    <path class="dg-line" d="M190,135 H290" marker-end="url(#dg-arrow)"/>
+    <rect class="dg-panel" x="300" y="60" width="300" height="150" rx="14" style="stroke:#ee0000"/>
+    <use href="#i-update" x="320" y="85" width="100" height="100"/>
+    <text class="dg-title left" x="430" y="128">Cluster Version</text>
+    <text class="dg-title left" x="430" y="158">Operator</text>
+    <path class="dg-line" d="M605,135 H700" marker-end="url(#dg-arrow)"/>
+    <rect class="dg-box" x="710" y="20" width="860" height="230" rx="14"/>
+    <text class="dg-label left" x="736" y="56">1 · CLUSTER OPERATORS - THE PLATFORM ITSELF</text>
+    <use href="#i-hex" x="740" y="80" width="80" height="80"/>
+    <use href="#i-hex" x="830" y="80" width="80" height="80"/>
+    <use href="#i-hex" x="920" y="80" width="80" height="80"/>
+    <use href="#i-hex" x="1010" y="80" width="80" height="80"/>
+    <text class="dg-small left" x="1110" y="115">API server, console, network,</text>
+    <text class="dg-small left" x="1110" y="143">ingress, monitoring ...</text>
+    <text class="dg-small left" x="740" y="215">2 · then the nodes, a pool at a time: drain, update RHEL CoreOS, reboot</text>
+    <rect class="dg-box grey" x="710" y="300" width="860" height="200" rx="14"/>
+    <text class="dg-label left" x="736" y="336">ADD-ON OPERATORS (OLM) - THEIR OWN CHANNELS</text>
+    <use href="#i-hex" class="grey" x="740" y="360" width="80" height="80"/>
+    <use href="#i-hex" class="grey" x="830" y="360" width="80" height="80"/>
+    <use href="#i-hex" class="grey" x="920" y="360" width="80" height="80"/>
+    <text class="dg-small left" x="1030" y="395">Pipelines, ODF, Virtualization ...</text>
+    <text class="dg-small left" x="1030" y="423">approval: Automatic or Manual</text>
+    <text class="dg-small" x="315" y="330">You pick: channel, target</text>
+    <text class="dg-small" x="315" y="358">version, when. Workloads</text>
+    <text class="dg-small" x="315" y="386">keep running (PDBs,</text>
+    <text class="dg-small" x="315" y="414">enough replicas)</text>
+  </svg>
+  <aside class="notes">
+    Short, because it's a topic of its own. An OpenShift cluster updates
+    itself as one unit: operating system, Kubernetes and every platform
+    component are released together and tested together. Red Hat's update
+    service publishes which versions you can go to from where you are, per
+    channel: stable, fast (the same releases, earlier), and eus for
+    even-numbered releases with extended support, where you can hop two
+    minor versions with a single node reboot.
+
+    You choose the channel, the target version and the moment; the Cluster
+    Version Operator does the rest. It updates the cluster operators - the
+    API server, console, networking, ingress, monitoring - then the nodes,
+    one machine config pool at a time: drain, update RHEL CoreOS, reboot.
+    Applications with enough replicas and PodDisruptionBudgets keep running.
+    Add-on operators - Pipelines, ODF, Virtualization - update separately
+    through OLM, each on its own channel; set approval to Manual where you
+    want to control the moment. Optional Part 9 shows where all this is in
+    the console. Press DOWN for running updates from your own registry.
+  </aside>
+</section>
+
+<!-- Mirror registry -->
+<section>
+  <div class="term">
+    <div>
+      <h2>A mirror registry</h2>
+      <p class="def">Download release and operator images once, into a registry you run. Clusters pull from there - disconnected, or just under control.</p>
+      <p class="where">Install and updates: <b>a later session</b></p>
+    </div>
+    <svg class="diagram" viewBox="0 0 800 560" aria-label="oc-mirror copies release and operator images from Red Hat registries to a local mirror registry; clusters are redirected there by ImageDigestMirrorSets and update from it">
+      <use href="#i-cloud" class="grey" x="20" y="40" width="130" height="130"/>
+      <text class="dg-small" x="85" y="195">registry.redhat.io</text>
+      <text class="dg-small" x="85" y="220">quay.io</text>
+      <path class="dg-line" d="M160,105 H300" marker-end="url(#dg-arrow)"/>
+      <text class="dg-mono" x="175" y="90">oc-mirror</text>
+      <use href="#i-registry" x="310" y="40" width="130" height="130"/>
+      <text class="dg-small" x="375" y="195">your mirror registry</text>
+      <text class="dg-small" x="375" y="220">Quay, mirror-registry</text>
+      <path class="dg-line" d="M375,240 V320" marker-end="url(#dg-arrow)"/>
+      <rect class="dg-box" x="20" y="330" width="760" height="200" rx="14"/>
+      <use href="#i-node" x="60" y="370" width="100" height="100"/>
+      <use href="#i-node" x="180" y="370" width="100" height="100"/>
+      <use href="#i-node" x="300" y="370" width="100" height="100"/>
+      <text class="dg-small left" x="430" y="400">ImageDigestMirrorSet:</text>
+      <text class="dg-small left" x="430" y="428">"pull these from the mirror"</text>
+      <text class="dg-small left" x="430" y="470">+ an update service of</text>
+      <text class="dg-small left" x="430" y="498">your own (OSUS), optional</text>
+      <text class="dg-small" x="620" y="120">one download,</text>
+      <text class="dg-small" x="620" y="148">many clusters</text>
+    </svg>
+  </div>
+  <aside class="notes">
+    The question from the brief: how to keep the images needed to run and
+    update clusters in-house, instead of every cluster downloading from
+    Red Hat. oc-mirror copies a chosen set - OpenShift releases between two
+    versions, the operators you use and their channels, any extra images -
+    into a registry you run: Red Hat Quay, or the small mirror-registry that
+    comes with OpenShift. For a fully disconnected site it writes to disk
+    first, you carry the disk across, and it uploads from there.
+
+    The clusters are then told to pull from the mirror: oc-mirror generates
+    ImageDigestMirrorSets and catalog sources, and the clusters use them for
+    installs, updates and operators. With the OpenShift Update Service
+    running locally, the console even shows available updates as if it were
+    connected. Benefits beyond disconnected sites: one download for many
+    clusters, and a single place to control which versions are allowed in.
+    Installation and disconnected setups are a later session - this is the
+    one-slide version.
+  </aside>
+</section>
+
+<!-- Operators -->
+<section>
+  <div class="term">
+    <div>
+      <h2>Operators</h2>
+      <p class="def">Software that runs software: it installs an add-on, keeps it configured and updates it. OperatorHub is the catalog; OLM installs and updates.</p>
+      <p class="where">In the demo: <b>Part 9</b> (look only)</p>
+    </div>
+    <svg class="diagram" viewBox="0 0 800 560" aria-label="OperatorHub catalog, a Subscription with a channel and an approval mode, OLM installs the operator, the operator manages its application from a custom resource">
+      <use href="#i-registry" x="20" y="40" width="120" height="120"/>
+      <text class="dg-small" x="80" y="190">OperatorHub</text>
+      <text class="dg-small" x="80" y="215">catalogs</text>
+      <path class="dg-line" d="M150,100 H240" marker-end="url(#dg-arrow)"/>
+      <rect class="dg-panel" x="250" y="40" width="250" height="120" rx="12" style="stroke:#ee0000"/>
+      <text class="dg-title" x="375" y="85">Subscription</text>
+      <text class="dg-small" x="375" y="115">channel: stable</text>
+      <text class="dg-small" x="375" y="140">approval: Manual</text>
+      <path class="dg-line" d="M505,100 H590" marker-end="url(#dg-arrow)"/>
+      <use href="#i-update" x="600" y="40" width="120" height="120"/>
+      <text class="dg-small" x="660" y="190">OLM installs,</text>
+      <text class="dg-small" x="660" y="215">updates</text>
+      <path class="dg-line" d="M660,230 V300" marker-end="url(#dg-arrow)"/>
+      <rect class="dg-box" x="20" y="310" width="760" height="220" rx="14"/>
+      <use href="#i-hex" x="60" y="350" width="110" height="110"/>
+      <text class="dg-small" x="115" y="490">the operator</text>
+      <path class="dg-line" d="M180,405 H300" marker-end="url(#dg-arrow)"/>
+      <use href="#i-doc" x="310" y="355" width="90" height="90"/>
+      <text class="dg-small" x="355" y="490">your request (CR)</text>
+      <path class="dg-line" d="M410,405 H520" marker-end="url(#dg-arrow)"/>
+      <use href="#i-pod" x="530" y="360" width="90" height="90"/>
+      <use href="#i-disk" x="640" y="360" width="90" height="90"/>
+      <text class="dg-small" x="630" y="490">what it runs for you</text>
+    </svg>
+  </div>
+  <aside class="notes">
+    Almost everything we've used in these sessions beyond the core
+    platform came as an operator: Pipelines, OpenShift Data Foundation,
+    Virtualization, GitOps, NMState. An operator is a program that knows how
+    to run one product: you describe what you want in a custom resource -
+    "a storage cluster on these three nodes" - and it builds and maintains
+    it, including upgrades.
+
+    OperatorHub, under Operators in the console, is the catalog: Red Hat's,
+    certified partners', community ones - and on a disconnected cluster, the
+    catalog from your mirror. Installing creates a Subscription: which
+    operator, which channel, and whether updates are approved automatically
+    or by hand. The Operator Lifecycle Manager then installs it and follows
+    the channel. Two admin habits worth having: Manual approval for
+    operators where you want to choose the moment, and installing operators
+    only into the namespaces that need them. Who may install operators is
+    again RBAC - by default only cluster admins.
+  </aside>
+</section>
+
+<!-- Monitoring -->
+<section>
+  <div class="term">
+    <div>
+      <h2>Monitoring</h2>
+      <p class="def">Prometheus, Alertmanager and dashboards come with every cluster - for the platform. Switch on user workload monitoring for your own applications.</p>
+      <p class="where">In the demo: <b>Part 9</b> (look only) · dashboards: <b>Resources session</b></p>
+    </div>
+    <svg class="diagram" viewBox="0 0 800 560" aria-label="Platform Prometheus collects metrics from nodes and platform components; a second Prometheus for user workloads; alerts go through Alertmanager to mail or chat; the console shows dashboards">
+      <rect class="dg-box" x="20" y="20" width="370" height="250" rx="14"/>
+      <text class="dg-label left" x="45" y="56">PLATFORM</text>
+      <use href="#i-node" x="45" y="80" width="80" height="80"/>
+      <use href="#i-hex" x="135" y="80" width="80" height="80"/>
+      <use href="#i-gauge" x="270" y="75" width="95" height="95"/>
+      <text class="dg-small" x="317" y="195">Prometheus</text>
+      <text class="dg-small left" x="45" y="240">always on, 200+ alert rules</text>
+      <rect class="dg-box grey" x="410" y="20" width="370" height="250" rx="14"/>
+      <text class="dg-label left" x="435" y="56">YOUR APPLICATIONS</text>
+      <use href="#i-pod" x="435" y="80" width="80" height="80"/>
+      <use href="#i-gauge" class="grey" x="660" y="75" width="95" height="95"/>
+      <text class="dg-small" x="707" y="195">Prometheus</text>
+      <text class="dg-small left" x="435" y="240">user workload monitoring - opt in</text>
+      <path class="dg-line" d="M205,280 V340" marker-end="url(#dg-arrow)"/>
+      <path class="dg-line grey" d="M595,280 V340" marker-end="url(#dg-arrow-grey)"/>
+      <rect class="dg-panel" x="20" y="350" width="370" height="170" rx="12" style="stroke:#ee0000"/>
+      <use href="#i-bell" x="45" y="380" width="90" height="90"/>
+      <text class="dg-small left" x="150" y="415">Alertmanager -</text>
+      <text class="dg-small left" x="150" y="443">mail, chat, paging</text>
+      <rect class="dg-panel" x="410" y="350" width="370" height="170" rx="12"/>
+      <use href="#i-browser" x="435" y="380" width="90" height="90"/>
+      <text class="dg-small left" x="540" y="415">Observe in the</text>
+      <text class="dg-small left" x="540" y="443">console: dashboards</text>
+    </svg>
+  </div>
+  <aside class="notes">
+    Every OpenShift cluster monitors itself out of the box: Prometheus
+    collects metrics from the nodes and every platform component, more than
+    two hundred alert rules watch for trouble - a node running out of disk,
+    a certificate about to expire, an operator degraded - and Alertmanager
+    sends them where you want: mail, chat, a pager. The console's Observe
+    section shows dashboards, metrics and alerts; we used those dashboards
+    in the resource management session.
+
+    For your own applications, switch on user workload monitoring - one
+    setting in the cluster-monitoring-config ConfigMap. Then teams add a
+    ServiceMonitor next to their app and their own alert rules, and see them
+    in the Developer perspective - again limited by RBAC to their own
+    projects. Logs (OpenShift Logging with Loki) and traces are separate
+    add-ons, installed as operators. Observability deserves a session of its
+    own - suggestions welcome.
+  </aside>
+</section>
+</section>
+
+<!-- ================================================================ DEMO INTRO -->
+<section>
+  <h2>Live demo: today's setup</h2>
+  <p class="subheading">A directory of people and teams, and a project nobody can reach yet</p>
+  <svg class="diagram" viewBox="0 0 1600 640" style="max-width:1600px" aria-label="Project demo-idm with the directory (dev1, dev2, ops1; team-dev, team-ops) and the group sync job; the OAuth server with two identity providers; project demo-admin with the team app, at first only the admin has access">
+    <!-- project demo-idm -->
+    <rect class="dg-box grey" x="10" y="10" width="520" height="450" rx="16"/>
+    <text class="dg-label left" x="36" y="46">PROJECT DEMO-IDM · THE DIRECTORY</text>
+    <use href="#i-book" x="50" y="80" width="130" height="130"/>
+    <text class="dg-small left" x="200" y="110">389 Directory Server</text>
+    <text class="dg-small left" x="200" y="138">(the LDAP inside Red Hat IdM)</text>
+    <text class="dg-mono" x="200" y="180">team-dev: dev1, dev2</text>
+    <text class="dg-mono" x="200" y="208">team-ops: ops1</text>
+    <text class="dg-small left" x="200" y="240">read by system account ocp-bind</text>
+    <text class="dg-small left" x="200" y="264">3 wrong passwords: locked</text>
+    <use href="#i-task" x="50" y="270" width="110" height="110"/>
+    <text class="dg-small left" x="180" y="310">group sync - a CronJob</text>
+    <text class="dg-small left" x="180" y="338">its own service account</text>
+    <text class="dg-small left" x="180" y="366">Parts 3, 8</text>
+    <!-- OAuth -->
+    <rect class="dg-panel" x="580" y="10" width="440" height="200" rx="14" style="stroke:#ee0000"/>
+    <text class="dg-label left" x="606" y="46">LOGIN · PARTS 1, 2</text>
+    <use href="#i-key" x="600" y="70" width="110" height="110"/>
+    <text class="dg-small left" x="730" y="110">htpasswd - the admin</text>
+    <text class="dg-small left" x="730" y="145">demo-directory (LDAP)</text>
+    <text class="dg-small left" x="730" y="173">- dev1, ops1</text>
+    <path class="dg-line" d="M535,130 H572" marker-end="url(#dg-arrow)"/>
+    <!-- groups -->
+    <rect class="dg-panel" x="580" y="260" width="440" height="200" rx="14"/>
+    <use href="#i-group" x="600" y="300" width="110" height="110"/>
+    <text class="dg-small left" x="730" y="340">Groups team-dev, team-ops</text>
+    <text class="dg-small left" x="730" y="368">- created in Part 3</text>
+    <path class="dg-line" d="M535,325 H572" marker-end="url(#dg-arrow)"/>
+    <!-- project demo-admin -->
+    <rect class="dg-box" x="1070" y="10" width="520" height="450" rx="16"/>
+    <text class="dg-label left" x="1096" y="46">PROJECT DEMO-ADMIN</text>
+    <use href="#i-pod" x="1110" y="80" width="110" height="110"/>
+    <use href="#i-pod" x="1230" y="80" width="110" height="110"/>
+    <text class="dg-small left" x="1360" y="130">webapp</text>
+    <text class="dg-small left" x="1360" y="158">the team app</text>
+    <use href="#i-pod-new" class="grey" x="1110" y="230" width="90" height="90"/>
+    <text class="dg-small left" x="1215" y="270">legacy-app - Part 7</text>
+    <text class="dg-small left" x="1215" y="298">wants to run as root</text>
+    <use href="#i-lock" x="1110" y="340" width="90" height="90"/>
+    <text class="dg-small left" x="1215" y="380">access: admin only -</text>
+    <text class="dg-small left" x="1215" y="408">groups added in Parts 4-6</text>
+    <path class="dg-line" d="M1025,360 H1100" marker-end="url(#dg-arrow)"/>
+    <!-- the people -->
+    <rect class="dg-panel" x="10" y="500" width="1580" height="120" rx="12"/>
+    <use href="#i-user" x="40" y="515" width="90" height="90"/>
+    <text class="dg-small left" x="145" y="555">admin - cluster admin,</text>
+    <text class="dg-small left" x="145" y="583">grants all access</text>
+    <use href="#i-user" x="560" y="515" width="90" height="90"/>
+    <text class="dg-small left" x="665" y="555">dev1 - developer,</text>
+    <text class="dg-small left" x="665" y="583">moves to operations in Part 8</text>
+    <use href="#i-user" x="1080" y="515" width="90" height="90"/>
+    <text class="dg-small left" x="1185" y="555">ops1 - operations,</text>
+    <text class="dg-small left" x="1185" y="583">on call for the team app</text>
+  </svg>
+  <aside class="notes">
+    What's prepared. On the left, project demo-idm: a stand-in for your
+    corporate directory - 389 Directory Server, which is the LDAP server
+    inside Red Hat Identity Management. It holds three people: dev1 and
+    dev2 in team-dev, ops1 in team-ops. Next to it, a group sync job that
+    copies those groups into OpenShift - it hasn't run yet, so OpenShift has
+    no groups. In the middle, the login: setup added the directory as a
+    second identity provider, next to the htpasswd file the admin uses.
+    OpenShift reads the directory as a read-only system account, the way
+    you'd connect it to IdM, and the directory locks an account after three
+    wrong passwords.
+
+    On the right, project demo-admin with the team's app - a plain web
+    server, two pods. Right now only the admin has access to it. dev1 and
+    ops1 can log in, but see nothing. Everything they get today, they get
+    through their teams.
+
+    Now switch to the browser: the console as the admin (Administrator
+    perspective), and two private windows for dev1 and ops1 - still at the
+    login page. And the terminal (bash --rcfile
+    ~/faa-demo/demo2-admin/demo.rc).
+  </aside>
+</section>
+
+<!-- Part 1 -->
+<section>
+  <section>
+    <h3>1 · Two ways in: identity providers</h3>
+    <p class="subheading">The directory you already have - next to the cluster's own logins</p>
+    <div class="steps">
+      <ol>
+        <li>Login page: <b>htpsswd</b> and <b>demo-directory</b></li>
+        <li>dev1 logs in with the directory password</li>
+        <li>No projects - nobody gave dev1 anything</li>
+        <li>Admin: User Management → <b>Users</b> → dev1, its <b>Identity</b></li>
+        <li>The provider is one entry in <code>oauth/cluster</code></li>
+      </ol>
+      <div>
+        <svg class="mini diagram" viewBox="0 0 640 260" aria-label="dev1 logs in through the directory provider; a User and Identity are created">
+          <use href="#i-book" x="20" y="70" width="110" height="110"/>
+          <text class="dg-small" x="75" y="210">directory</text>
+          <path class="dg-line" d="M140,125 H220" marker-end="url(#dg-arrow)"/>
+          <use href="#i-key" x="230" y="70" width="110" height="110"/>
+          <text class="dg-small" x="285" y="210">OAuth</text>
+          <path class="dg-line" d="M350,125 H430" marker-end="url(#dg-arrow)"/>
+          <use href="#i-user" x="440" y="70" width="110" height="110"/>
+          <text class="dg-small" x="495" y="210">User dev1</text>
+        </svg>
+        <p class="cli-label">The same, as code</p>
+<pre><code class="language-bash">oc get oauth cluster -o yaml
+oc get users
+oc get identities
+oc get projects            # as dev1: none
+oc auth can-i create projectrequests</code></pre>
+      </div>
+    </div>
+    <aside class="notes">
+DRAFT - to be rehearsed. Private window 1 (dev1): open the console URL.
+      The login page now has two buttons: htpsswd (the lab's htpasswd
+      provider - that's how the admin logs in) and demo-directory. "Every
+      identity provider is a button. Your people would use the directory
+      one - same password as everywhere else." Click demo-directory, log in
+      as dev1 / welcome1. Developer perspective: no projects, only the
+      offer to create one. "Nobody has given dev1 anything yet. That offer
+      is self-provisioning: any logged-in user may create projects - we'll
+      come back to that."
+      Admin window (Administrator perspective): User Management → Users →
+      dev1. Identities: demo-directory:uid=dev1,cn=users,cn=accounts,dc=demo,dc=example.
+      "OpenShift created the user at the first login and remembers which
+      provider vouched for it. There's no password here."
+      Terminal (admin): oc get oauth cluster -o jsonpath=... (cheat 1) -
+      two providers; cat demo-directory-idp.yaml - an LDAP URL, which
+      attribute is the user name, and the account OpenShift binds as:
+      uid=ocp-bind in cn=sysaccounts - a system account, as IdM has them,
+      that may only read users and groups. Its password is a Secret in
+      openshift-config. "In production: ldaps:// with your CA."
+      Then (dev1): oc whoami; oc get projects; oc auth can-i create
+      projectrequests - yes.
+      Press DOWN for the backup screenshots.
+    </aside>
+  </section>
+  <section class="backup">
+    <span class="backup-tag">Backup</span><h3>Logging in through the directory</h3>
+    <div class="shot-pair">
+      <figure><div class="shot" data-src="images/demo2-login-page.webp" data-caption="The console login page with two identity providers: htpsswd and demo-directory"></div><figcaption>1 · One button per identity provider</figcaption></figure>
+      <figure><div class="shot" data-src="images/demo2-login-user-identity.webp" data-caption="User Management, Users, dev1: the identity demo-directory:uid=dev1,cn=users,cn=accounts,dc=demo,dc=example"></div><figcaption>2 · User dev1, created at the first login, and its identity</figcaption></figure>
+    </div>
+    <aside class="notes">
+      Left: the OpenShift login page once a second identity provider is
+      configured - one button per provider. The lab's own users (htpasswd)
+      use the first; people from the directory use demo-directory. Right:
+      the User object OpenShift created when dev1 first logged in, with the
+      identity that links it to the directory entry. No password is stored
+      in OpenShift.
+    </aside>
+  </section>
+</section>
+
+<!-- Part 2 -->
+<section>
+  <section>
+    <h3>2 · The directory's rules apply</h3>
+    <p class="subheading">Password policy and lockout are the directory's - OpenShift just asks</p>
+    <div class="steps">
+      <ol>
+        <li>The directory's policy: <b>3 failed logins</b> lock the account</li>
+        <li>ops1 mistypes the password three times</li>
+        <li>The right password - still <b>refused</b></li>
+        <li>The directory admin unlocks ops1</li>
+        <li>ops1 logs in - nothing changed in OpenShift</li>
+      </ol>
+      <div>
+        <svg class="mini diagram" viewBox="0 0 640 260" aria-label="Three failed logins lock ops1 in the directory; OpenShift's login is refused until the directory admin unlocks">
+          <use href="#i-user" x="20" y="70" width="110" height="110"/>
+          <text class="dg-small" x="75" y="210">ops1 · 3 x wrong</text>
+          <path class="dg-line" d="M140,125 H220" marker-end="url(#dg-arrow)"/>
+          <use href="#i-key" x="230" y="70" width="110" height="110"/>
+          <text class="dg-small" x="285" y="210">OAuth</text>
+          <path class="dg-line" d="M350,125 H430" marker-end="url(#dg-arrow)"/>
+          <use href="#i-lock" x="440" y="70" width="110" height="110"/>
+          <text class="dg-small" x="495" y="210">directory: locked</text>
+        </svg>
+        <p class="cli-label">The same, as code</p>
+<pre><code class="language-bash">oc login $API -u ops1 -p wrong-password   # x3
+oc login $API -u ops1 -p welcome1         # refused
+dir_admin ldapmodify &lt; unlock-ops1.ldif
+oc login $API -u ops1 -p welcome1         # in</code></pre>
+      </div>
+    </div>
+    <aside class="notes">
+DRAFT - to be rehearsed. "With an external directory, its rules are your
+      rules. Password length, expiry, history, lockout - all set once, in the
+      directory, for every system that uses it. OpenShift doesn't have its
+      own copy to keep in step."
+      Terminal (admin): dir_admin ldapsearch -b cn=config ... (cheat 2) - our
+      stand-in's policy: lockout after 3 failures, for 10 minutes. "In IdM
+      this is ipa pwpolicy-mod: max failures, failure interval, lockout
+      time - per group if you like."
+      Private window ops1: login page → demo-directory → ops1 with a wrong
+      password three times ("Invalid login or password"), then the right
+      one: still refused. (Or the CLI lines from cheat 2, in a throwaway
+      kubeconfig - they don't disturb ops1's terminal session.) "OpenShift
+      can't tell a locked account from a wrong password - the directory
+      said no, and that's all it needs to know."
+      Admin, as the directory admin: dir_admin ldapsearch ... (uid=ops1)
+      passwordRetryCount accountUnlockTime - locked until ten minutes from
+      now. dir_admin ldapmodify &lt; unlock-ops1.ldif - in IdM, the Unlock
+      button on the user, or ipa user-unlock ops1. ops1 logs in.
+      Note for questions: a session that is already logged in keeps working
+      until its token expires (24 hours by default) - locking an account
+      stops new logins. To cut someone off at once, also delete their tokens
+      (oc delete oauthaccesstokens of that user) or remove them from their
+      groups (Part 8).
+      Press DOWN for the backup screenshots.
+    </aside>
+  </section>
+  <section class="backup">
+    <span class="backup-tag">Backup</span><h3>A locked account can't log in</h3>
+    <div class="shot-pair">
+      <figure><div class="shot" data-src="images/demo2-lockout-refused.webp" data-caption="The console login page after three failed attempts: the correct password is refused as well"></div><figcaption>1 · After three failures: the right password is refused too</figcaption></figure>
+      <figure><div class="shot" data-src="images/demo2-lockout-unlock.webp" data-caption="The directory entry of ops1: passwordRetryCount 3 and accountUnlockTime, then unlocked"></div><figcaption>2 · Locked in the directory - and unlocked by its admin</figcaption></figure>
+    </div>
+    <aside class="notes">
+      The directory's password policy applies to OpenShift logins without
+      any OpenShift setting. Left: after three wrong passwords the account is
+      locked in the directory, so even the correct password is refused at
+      the OpenShift login. Right: the user's entry in the directory showing
+      the lock, and the directory administrator unlocking it - after which
+      the login works again.
+    </aside>
+  </section>
+</section>
+
+<!-- Part 3 -->
+<section>
+  <section>
+    <h3>3 · Groups come from the directory</h3>
+    <p class="subheading">Teams are kept in one place - OpenShift copies them</p>
+    <div class="steps">
+      <ol>
+        <li>User Management → <b>Groups</b>: none yet</li>
+        <li>The sync job: which directory, which groups</li>
+        <li>Run it: <b>team-dev</b> (dev1, dev2), <b>team-ops</b> (ops1)</li>
+        <li>dev2 is listed - without ever having logged in</li>
+        <li>In production: every 15 minutes, as a CronJob</li>
+      </ol>
+      <div>
+        <svg class="mini diagram" viewBox="0 0 640 260" aria-label="The group sync job copies directory groups to OpenShift Groups">
+          <use href="#i-book" x="20" y="70" width="110" height="110"/>
+          <path class="dg-line" d="M140,125 H220" marker-end="url(#dg-arrow)"/>
+          <use href="#i-task" x="230" y="70" width="110" height="110"/>
+          <text class="dg-small" x="285" y="210">sync job</text>
+          <path class="dg-line" d="M350,125 H430" marker-end="url(#dg-arrow)"/>
+          <use href="#i-group" x="440" y="70" width="110" height="110"/>
+          <text class="dg-small" x="495" y="210">Groups</text>
+        </svg>
+        <p class="cli-label">The same, as code</p>
+<pre><code class="language-bash">oc create job --from=cronjob/ldap-group-sync \
+  sync-1 -n demo-idm
+oc logs job/sync-1 -n demo-idm
+oc get groups</code></pre>
+      </div>
+    </div>
+    <aside class="notes">
+DRAFT - to be rehearsed. Admin window: User Management → Groups - empty.
+      "We could create groups by hand here. Then we'd maintain every team
+      twice - in the directory and in OpenShift. Instead we copy them."
+      Workloads → CronJobs, project demo-idm → ldap-group-sync: suspended,
+      runs oc adm groups sync with a config from a ConfigMap. Show the
+      ConfigMap (cheat 3, or ConfigMaps → ldap-group-sync): the directory
+      URL, where the groups are, which attribute is the member list, which
+      attribute is the user name. "rfc2307 is the schema IdM uses; Active
+      Directory has its own flavour of the same file."
+      Terminal (admin): oc create job --from=cronjob/ldap-group-sync sync-1
+      -n demo-idm; oc wait ...; oc logs job/sync-1 -n demo-idm - group/team-dev,
+      group/team-ops. Back to User Management → Groups: team-dev with dev1
+      and dev2, team-ops with ops1. "dev2 has never logged in - the group
+      lists names, not accounts. The day dev2 logs in, the access is
+      already there." oc get group team-dev -o yaml: the annotations say
+      which directory entry it mirrors and when it was last synced.
+      "The job runs as its own service account, allowed to manage Groups
+      and nothing else - we'll come back to service accounts."
+      Press DOWN for the backup screenshots.
+    </aside>
+  </section>
+  <section class="backup">
+    <span class="backup-tag">Backup</span><h3>Groups copied from the directory</h3>
+    <div class="shot-pair">
+      <figure><div class="shot" data-src="images/demo2-groups-sync.webp" data-caption="The ldap-group-sync CronJob and its job log: group/team-dev, group/team-ops"></div><figcaption>1 · The sync job, run by hand</figcaption></figure>
+      <figure><div class="shot" data-src="images/demo2-groups-list.webp" data-caption="User Management, Groups: team-dev with dev1 and dev2, team-ops with ops1"></div><figcaption>2 · The groups in OpenShift - the same members as in the directory</figcaption></figure>
+    </div>
+    <aside class="notes">
+      Left: the group sync job, a CronJob that runs oc adm groups sync with
+      a configuration saying which directory to read and where its groups
+      are. Here it was run once by hand; in production it runs every few
+      minutes. Right: the resulting OpenShift Groups, with the same members
+      as the directory groups. dev2 is listed although they have never
+      logged in.
+    </aside>
+  </section>
+</section>
+
+<!-- Part 4 -->
+<section>
+  <section>
+    <h3>4 · Access to a project, by team</h3>
+    <p class="subheading">Grant the team once - every member, today and later, has it</p>
+    <div class="steps">
+      <ol>
+        <li>Project → <b>Project access</b> → Add access</li>
+        <li><b>Group</b> team-dev, role <b>Edit</b> - in the console</li>
+        <li>team-ops, role <b>View</b> - as code</li>
+        <li>dev1 refreshes: <b>demo-admin</b> appears</li>
+        <li>dev1 scales the app - but can't give access away</li>
+      </ol>
+      <div>
+        <svg class="mini diagram" viewBox="0 0 640 260" aria-label="Groups bound to roles in project demo-admin">
+          <rect class="dg-box" x="5" y="5" width="630" height="250" rx="12"/>
+          <text class="dg-label left" x="25" y="36">DEMO-ADMIN</text>
+          <use href="#i-group" x="30" y="60" width="90" height="90"/>
+          <text class="dg-small left" x="130" y="100">team-dev → edit</text>
+          <use href="#i-group" x="30" y="150" width="90" height="90"/>
+          <text class="dg-small left" x="130" y="190">team-ops → view</text>
+          <use href="#i-pod" x="440" y="80" width="80" height="80"/>
+          <use href="#i-pod" x="530" y="80" width="80" height="80"/>
+        </svg>
+        <p class="cli-label">The same, as code</p>
+<pre><code class="language-bash">oc create -f team-ops-view.yaml -n demo-admin
+oc get rolebindings -n demo-admin -o wide
+oc adm policy who-can patch deployments \
+  -n demo-admin</code></pre>
+      </div>
+    </div>
+    <aside class="notes">
+DRAFT - to be rehearsed. Admin window, Developer perspective, project
+      demo-admin → Project (left nav) → Project access tab. Only the admin
+      is listed. Add access: subject type Group, name team-dev, role Edit
+      → Save. "That's the edit ClusterRole, bound in this one project, to a
+      group."
+      Then as code (terminal, admin): cat team-ops-view.yaml - a
+      RoleBinding: role view, subject Group team-ops. oc create -f
+      team-ops-view.yaml -n demo-admin. Refresh Project access: both rows.
+      oc get rolebindings -n demo-admin -o wide - the console's binding has
+      a generated name, ours a readable one. oc adm policy who-can patch
+      deployments -n demo-admin: the admin, group team-dev, and some service
+      accounts. "Who can change this app? One command answers it."
+      Private window dev1: refresh - project demo-admin appears, Topology
+      shows webapp. Scale it to 3 (side panel, up arrow) - works. Project
+      access tab: not there for dev1 - edit can't grant access. Terminal
+      (dev1): oc auth can-i patch deployments -n demo-admin (yes); oc scale
+      ...; oc auth can-i create rolebindings -n demo-admin (no).
+      Press DOWN for the backup screenshots.
+    </aside>
+  </section>
+  <section class="backup">
+    <span class="backup-tag">Backup</span><h3>Project access for two teams</h3>
+    <div class="shot-pair">
+      <figure><div class="shot" data-src="images/demo2-project-access.webp" data-caption="Project access of demo-admin: the admin, group team-dev with Edit, group team-ops with View"></div><figcaption>1 · Project access: the admin, two groups</figcaption></figure>
+      <figure><div class="shot" data-src="images/demo2-project-dev1.webp" data-caption="dev1's console: project demo-admin in Topology, webapp scaled to 3"></div><figcaption>2 · dev1 now sees the project - and can change the app</figcaption></figure>
+    </div>
+    <aside class="notes">
+      Left: the Project access tab of demo-admin. The team-dev group has the
+      Edit role (added in the console), team-ops has View (added from a YAML
+      file). No individual user is listed. Right: dev1's console after a
+      refresh - the project and its app appear, and dev1 can scale it,
+      because they are in team-dev.
+    </aside>
+  </section>
+</section>
+
+<!-- Part 5 -->
+<section>
+  <section>
+    <h3>5 · A role of our own</h3>
+    <p class="subheading">On call: restart and scale - and nothing else</p>
+    <div class="steps">
+      <ol>
+        <li>The gap: view is too little, edit too much</li>
+        <li>ClusterRole <b>pod-restarter</b>: delete pods, scale</li>
+        <li>Bound to <b>team-ops</b> in this project only</li>
+        <li>ops1: restart the pods, scale - works</li>
+        <li>ops1: change the app, read Secrets - <b>Forbidden</b></li>
+      </ol>
+      <div>
+        <svg class="mini diagram" viewBox="0 0 640 260" aria-label="team-ops gets view plus the custom pod-restarter role in demo-admin">
+          <rect class="dg-box" x="5" y="5" width="630" height="250" rx="12"/>
+          <text class="dg-label left" x="25" y="36">DEMO-ADMIN</text>
+          <use href="#i-group" x="30" y="70" width="100" height="100"/>
+          <text class="dg-small" x="80" y="200">team-ops</text>
+          <path class="dg-line" d="M140,120 H230" marker-end="url(#dg-arrow)"/>
+          <use href="#i-key" x="240" y="70" width="100" height="100"/>
+          <text class="dg-small" x="290" y="200">view + pod-restarter</text>
+          <use href="#i-pod" x="440" y="80" width="80" height="80"/>
+          <use href="#i-pod-new" x="530" y="80" width="80" height="80"/>
+        </svg>
+        <p class="cli-label">The same, as code</p>
+<pre><code class="language-bash">oc create -f pod-restarter.yaml -n demo-admin
+oc auth can-i delete pods -n demo-admin   # ops1
+oc delete pod -l app=webapp -n demo-admin
+oc set env deployment/webapp DEBUG=1 \
+  -n demo-admin                            # Forbidden</code></pre>
+      </div>
+    </div>
+    <aside class="notes">
+DRAFT - to be rehearsed. "Operations is on call for this app. At 3 a.m.
+      they need to restart it or add a pod. view can't do that; edit could -
+      but edit can also change the app and read its passwords. So we write
+      a role with exactly what's needed."
+      Terminal (admin): cat pod-restarter.yaml - a ClusterRole (pods: get,
+      list, watch, delete; pods/log; deployments/scale: patch) and a
+      RoleBinding for group team-ops in this project. "Defined once for the
+      cluster, granted per project - the next team that needs it gets one
+      more RoleBinding." There's no form for roles in the console: this is
+      YAML-only, which is the point - roles belong in Git. oc create -f
+      pod-restarter.yaml -n demo-admin; oc describe clusterrole
+      pod-restarter.
+      Private window ops1 (log in through demo-directory): Topology of
+      demo-admin, read-only before - now the pod's action menu offers
+      Delete Pod. Delete one: a new one starts. Terminal (ops1): oc auth
+      can-i delete pods (yes); oc delete pod -l app=webapp; oc scale ...
+      --replicas=2 (works); oc set env ... (Forbidden); oc get secrets
+      (Forbidden). "Roles add up: view plus pod-restarter. There are no
+      deny rules - what isn't granted is refused."
+      Press DOWN for the backup screenshots.
+    </aside>
+  </section>
+  <section class="backup">
+    <span class="backup-tag">Backup</span><h3>A custom role: pod-restarter</h3>
+    <div class="shot-pair">
+      <figure><div class="shot" data-src="images/demo2-role-restarter.webp" data-caption="ClusterRole pod-restarter: its rules - pods delete, deployments/scale patch"></div><figcaption>1 · The role: a short list of verbs and resources</figcaption></figure>
+      <figure><div class="shot" data-src="images/demo2-role-ops1.webp" data-caption="ops1's terminal: deleting a pod and scaling work, setting an environment variable is Forbidden"></div><figcaption>2 · ops1 may restart and scale - nothing else</figcaption></figure>
+    </div>
+    <aside class="notes">
+      Left: the custom ClusterRole pod-restarter - it allows reading pods
+      and deployments, deleting pods (a restart, since the Deployment
+      replaces them) and scaling. Right: ops1, who has view plus this role in
+      the project through the team-ops group: the restart and the scale
+      work; changing the application or reading Secrets is refused.
+    </aside>
+  </section>
+</section>
+
+<!-- Part 6 -->
+<section>
+  <section>
+    <h3>6 · Rights for the whole cluster</h3>
+    <p class="subheading">A ClusterRoleBinding: no project, everywhere</p>
+    <div class="steps">
+      <ol>
+        <li>ops1: list the nodes - <b>Forbidden</b></li>
+        <li>Admin: <b>cluster-reader</b> for team-ops, cluster-wide</li>
+        <li>ops1: Administrator perspective - nodes, every project</li>
+        <li>...but still no Secrets, and no changes</li>
+        <li>Who may create projects? <b>self-provisioners</b> - look only</li>
+      </ol>
+      <div>
+        <svg class="mini diagram" viewBox="0 0 640 260" aria-label="team-ops bound to cluster-reader across all projects and nodes">
+          <use href="#i-group" x="20" y="80" width="100" height="100"/>
+          <text class="dg-small" x="70" y="210">team-ops</text>
+          <path class="dg-line" d="M130,130 H210" marker-end="url(#dg-arrow)"/>
+          <rect class="dg-box" x="220" y="10" width="410" height="240" rx="12"/>
+          <text class="dg-label left" x="240" y="40">THE WHOLE CLUSTER · READ</text>
+          <use href="#i-node" x="240" y="70" width="80" height="80"/>
+          <use href="#i-node" x="330" y="70" width="80" height="80"/>
+          <use href="#i-hex" x="430" y="70" width="80" height="80"/>
+          <use href="#i-hex" x="520" y="70" width="80" height="80"/>
+          <text class="dg-small" x="425" y="200">no Secrets</text>
+        </svg>
+        <p class="cli-label">The same, as code</p>
+<pre><code class="language-bash">oc create -f team-ops-cluster-reader.yaml
+oc adm policy who-can get nodes
+oc get nodes                 # ops1
+oc get clusterrolebinding \
+  self-provisioners -o wide</code></pre>
+      </div>
+    </div>
+    <aside class="notes">
+DRAFT - to be rehearsed. Terminal (ops1): oc get nodes - Forbidden.
+      "Everything ops1 has is inside demo-admin. Project roles stop at the
+      project boundary."
+      Admin: cat team-ops-cluster-reader.yaml - a ClusterRoleBinding: no
+      namespace, the built-in cluster-reader role, group team-ops. oc create
+      -f team-ops-cluster-reader.yaml. In the console: User Management →
+      RoleBindings, filter Cluster-wide - ours is there next to the
+      platform's own. oc adm policy who-can get nodes - our group appears.
+      Private window ops1: refresh, switch to the Administrator perspective
+      (now offered): Compute → Nodes, Home → Projects lists every project.
+      Terminal (ops1): oc get nodes; oc get projects; oc get secrets -n
+      demo-idm - Forbidden. "cluster-reader is for operations and auditors:
+      see everything, change nothing, no passwords."
+      Look only (admin): oc get clusterrolebinding self-provisioners -o wide
+      - group system:authenticated:oauth: everybody who logs in may create
+      projects. "Removing that is one command; many sites do and create
+      projects on request or through GitOps. We don't - this cluster is
+      shared." The command is in the speaker notes of 'The built-in roles'
+      and in DEMO-SCRIPT.md.
+      Press DOWN for the backup screenshots.
+    </aside>
+  </section>
+  <section class="backup">
+    <span class="backup-tag">Backup</span><h3>cluster-reader for team-ops</h3>
+    <div class="shot-pair">
+      <figure><div class="shot" data-src="images/demo2-cluster-binding.webp" data-caption="User Management, RoleBindings, cluster-wide: team-ops-cluster-reader binds group team-ops to cluster-reader"></div><figcaption>1 · A ClusterRoleBinding: one role, everywhere</figcaption></figure>
+      <figure><div class="shot" data-src="images/demo2-cluster-ops1.webp" data-caption="ops1 in the Administrator perspective: Compute, Nodes, all nodes listed"></div><figcaption>2 · ops1 now sees the nodes and every project</figcaption></figure>
+    </div>
+    <aside class="notes">
+      Left: the cluster-wide binding that gives group team-ops the built-in
+      cluster-reader role. Unlike a RoleBinding it has no project: it
+      applies everywhere. Right: ops1's console afterwards - the
+      Administrator perspective, with the nodes and every project visible
+      but read-only, and Secrets still hidden.
+    </aside>
+  </section>
+</section>
+
+<!-- Part 7 -->
+<section>
+  <section>
+    <h3>7 · Applications have identities too</h3>
+    <p class="subheading">An old app wants root: grant it to the app - not to the project, not to people</p>
+    <div class="steps">
+      <ol>
+        <li>dev1 deploys <b>legacy-app</b>: runs as UID 0</li>
+        <li>No pod - the ReplicaSet's events: <b>SCC</b> refused</li>
+        <li>dev1 gives it its own <b>service account</b></li>
+        <li>Admin: SCC <b>anyuid</b> for that account only</li>
+        <li>The pod runs - <code>openshift.io/scc: anyuid</code></li>
+      </ol>
+      <div>
+        <svg class="mini diagram" viewBox="0 0 640 260" aria-label="legacy-app pod runs as service account legacy-app, which may use SCC anyuid">
+          <use href="#i-pod-new" x="20" y="70" width="110" height="110"/>
+          <text class="dg-small" x="75" y="210">legacy-app</text>
+          <path class="dg-line" d="M140,125 H220" marker-end="url(#dg-arrow)"/>
+          <use href="#i-key" x="230" y="70" width="110" height="110"/>
+          <text class="dg-small" x="285" y="210">service account</text>
+          <path class="dg-line" d="M350,125 H430" marker-end="url(#dg-arrow)"/>
+          <use href="#i-shield" x="440" y="70" width="110" height="110"/>
+          <text class="dg-small" x="495" y="210">anyuid</text>
+        </svg>
+        <p class="cli-label">The same, as code</p>
+<pre><code class="language-bash">oc create -f legacy-app.yaml -n demo-admin
+oc create -f legacy-app-sa.yaml -n demo-admin
+oc create -f legacy-app-anyuid.yaml \
+  -n demo-admin                      # admin
+oc patch deployment/legacy-app -n demo-admin \
+  --patch-file legacy-app-sa.patch.yaml</code></pre>
+      </div>
+    </div>
+    <aside class="notes">
+DRAFT - to be rehearsed. "Every shop has one: an old image that insists on
+      running as root." Terminal (dev1): cat legacy-app.yaml -
+      securityContext runAsUser: 0. oc create -f legacy-app.yaml -n
+      demo-admin. Console (dev1): Topology shows legacy-app with no pods.
+      Deployment → ReplicaSets → the ReplicaSet → Events: "unable to
+      validate against any security context constraint ... runAsUser: must
+      be in the ranges". (Expect a PodSecurity warning on create too -
+      Kubernetes' own check, warn-only here.) "OpenShift isn't broken - it's
+      refusing root, by default, for everyone."
+      dev1: oc create -f legacy-app-sa.yaml -n demo-admin (allowed - edit can
+      create service accounts). oc create -f legacy-app-anyuid.yaml -
+      Forbidden: "dev1 can't hand out a right dev1 doesn't have. That's the
+      line between developer and admin."
+      Admin: cat legacy-app-anyuid.yaml - a RoleBinding: ClusterRole
+      system:openshift:scc:anyuid, subject ServiceAccount legacy-app, this
+      project. oc create -f legacy-app-anyuid.yaml -n demo-admin.
+      dev1: oc patch deployment/legacy-app ... --patch-file
+      legacy-app-sa.patch.yaml. Pod starts; oc get pods -o jsonpath ...
+      openshift.io/scc → anyuid; oc logs → uid=0(root). The webapp pods:
+      restricted-v2. "Root for one application, in one project, through
+      its own identity. The privileged SCC works the same way - for node
+      agents, never for people."
+      Press DOWN for the backup screenshots.
+    </aside>
+  </section>
+  <section class="backup">
+    <span class="backup-tag">Backup</span><h3>A service account with SCC anyuid</h3>
+    <div class="shot-pair">
+      <figure><div class="shot" data-src="images/demo2-scc-refused.webp" data-caption="ReplicaSet events for legacy-app: unable to validate against any security context constraint"></div><figcaption>1 · Root refused: no SCC available to the pod allows UID 0</figcaption></figure>
+      <figure><div class="shot" data-src="images/demo2-scc-anyuid.webp" data-caption="The legacy-app pod running with annotation openshift.io/scc: anyuid, log: running as uid=0(root)"></div><figcaption>2 · Its own service account, allowed anyuid: the pod runs</figcaption></figure>
+    </div>
+    <aside class="notes">
+      Left: an application that asks to run as root (UID 0) gets no pod;
+      the ReplicaSet's events show that no security context constraint
+      available to it allows that. Right: after the application got its
+      own service account and the admin allowed that account - only that
+      one - to use SCC anyuid, the pod runs as root. Every other pod in the
+      project still runs under restricted-v2.
+    </aside>
+  </section>
+</section>
+
+<!-- Part 8 -->
+<section>
+  <section>
+    <h3>8 · Someone changes jobs</h3>
+    <p class="subheading">One change in the directory - OpenShift follows</p>
+    <div class="steps">
+      <ol>
+        <li>The directory admin moves dev1: <b>team-dev → team-ops</b></li>
+        <li>OpenShift doesn't know yet</li>
+        <li>The next group sync</li>
+        <li>dev1: no more edit - but restart, scale, cluster-reader</li>
+        <li>No role or binding was touched</li>
+      </ol>
+      <div>
+        <svg class="mini diagram" viewBox="0 0 640 260" aria-label="dev1 moves from group team-dev to team-ops; their rights change with the group">
+          <use href="#i-group" x="20" y="40" width="100" height="100"/>
+          <text class="dg-small" x="70" y="170">team-dev</text>
+          <use href="#i-user" x="270" y="40" width="100" height="100"/>
+          <text class="dg-small" x="320" y="170">dev1</text>
+          <path class="dg-line" d="M380,90 H480" marker-end="url(#dg-arrow)"/>
+          <path class="dg-line grey dg-dash" d="M130,90 H260"/>
+          <use href="#i-group" x="490" y="40" width="100" height="100"/>
+          <text class="dg-small" x="540" y="170">team-ops</text>
+          <text class="dg-small" x="320" y="230">edit → view + pod-restarter + cluster-reader</text>
+        </svg>
+        <p class="cli-label">The same, as code</p>
+<pre><code class="language-bash">oc exec -i -n demo-idm deploy/directory -- \
+  ldapmodify ... &lt; dev1-to-ops.ldif
+oc create job --from=cronjob/ldap-group-sync \
+  sync-2 -n demo-idm
+oc auth can-i patch deployments -n demo-admin</code></pre>
+      </div>
+    </div>
+    <aside class="notes">
+DRAFT - to be rehearsed. "dev1 is moving to operations. In real life, the
+      IdM or AD team makes that change in their own console. Here, I'll play
+      the directory admin." Terminal (admin): cat dev1-to-ops.ldif - remove
+      dev1 from team-dev, add to team-ops. Run the dir_admin ldapmodify
+      line (cheat 8). oc get groups - unchanged: "OpenShift learns at the
+      next sync - in production within 15 minutes; here, now:" oc create job
+      --from=cronjob/ldap-group-sync sync-2 -n demo-idm; oc wait ...; oc get
+      groups - team-dev: dev2; team-ops: ops1, dev1.
+      Private window dev1 (no new login): refresh Topology - the actions to
+      edit are gone, the pod Delete action is there; the Administrator
+      perspective appears. Terminal (dev1): oc auth can-i patch deployments
+      -n demo-admin → no; delete pods → yes; oc get nodes → works.
+      "Project access and cluster access changed together, from one change in
+      the directory. Leaving the company works the same: disable the account,
+      remove it from its groups - and the login stops working too."
+      Press DOWN for the backup screenshots.
+    </aside>
+  </section>
+  <section class="backup">
+    <span class="backup-tag">Backup</span><h3>dev1 moves to operations</h3>
+    <div class="shot-pair">
+      <figure><div class="shot" data-src="images/demo2-move-groups.webp" data-caption="User Management, Groups after the second sync: team-dev has dev2, team-ops has ops1 and dev1"></div><figcaption>1 · After the next sync: dev1 is in team-ops</figcaption></figure>
+      <figure><div class="shot" data-src="images/demo2-move-dev1.webp" data-caption="dev1's terminal: patch deployments no, delete pods yes, get nodes works"></div><figcaption>2 · dev1's rights follow the team</figcaption></figure>
+    </div>
+    <aside class="notes">
+      Left: OpenShift's groups after the directory admin moved dev1 from
+      team-dev to team-ops and the group sync ran again. Right: dev1's
+      rights right afterwards, without logging in again: no longer allowed
+      to change the application (edit came from team-dev), but allowed to
+      restart pods and read the whole cluster (from team-ops). No role or
+      binding in OpenShift was changed.
+    </aside>
+  </section>
+</section>
+
+<!-- Part 9 (optional) -->
+<section>
+  <section>
+    <h3>9 · Optional: running the platform</h3>
+    <p class="subheading">Updates, operators, monitoring - where they live; look, don't touch</p>
+    <div class="steps">
+      <ol>
+        <li>Administration → <b>Cluster Settings</b>: version, channel, updates</li>
+        <li><b>ClusterOperators</b> tab: every component, healthy?</li>
+        <li>Operators → <b>Installed Operators</b>: channel, approval</li>
+        <li>Observe → <b>Alerting</b> and <b>Dashboards</b></li>
+      </ol>
+      <div>
+        <svg class="mini diagram" viewBox="0 0 640 260" aria-label="The Cluster Version Operator and the cluster operators">
+          <use href="#i-update" x="20" y="70" width="110" height="110"/>
+          <path class="dg-line" d="M140,125 H220" marker-end="url(#dg-arrow)"/>
+          <use href="#i-hex" x="230" y="80" width="90" height="90"/>
+          <use href="#i-hex" x="330" y="80" width="90" height="90"/>
+          <use href="#i-hex" x="430" y="80" width="90" height="90"/>
+          <text class="dg-small" x="375" y="210">cluster operators</text>
+        </svg>
+        <p class="cli-label">The same, as code</p>
+<pre><code class="language-bash">oc get clusterversion
+oc adm upgrade          # no --to: changes nothing
+oc get clusteroperators
+oc get subscriptions -A
+oc get prometheusrules -A</code></pre>
+      </div>
+    </div>
+    <aside class="notes">
+DRAFT - only if there's time (2 minutes). Admin window: Administration →
+      Cluster Settings → Details: current version, channel (on our lab,
+      fast-5.0), the update status and the graph of versions you can move
+      to. "One click starts an update of the whole platform - which is
+      exactly why we won't click it today." ClusterOperators tab: every
+      platform component with its version, Available, Progressing,
+      Degraded. "Before an update: all Available, none Degraded. After: the
+      same, at the new version."
+      Operators → Installed Operators: each add-on with its own channel and
+      approval strategy (Automatic / Manual); OperatorHub is the catalog -
+      don't install anything. Observe → Alerting: the platform's alert rules
+      and anything firing right now; Observe → Dashboards: the same
+      dashboards as in the resources session.
+      Terminal (admin): oc get clusterversion; oc adm upgrade (without
+      --to it only shows the status); oc get clusteroperators; oc get
+      subscriptions -A; oc get prometheusrules -A (cheat 9). Mirror
+      registry: oc get imagedigestmirrorset - none on this connected
+      cluster. User workload monitoring: the cluster-monitoring-config
+      ConfigMap in openshift-monitoring (enableUserWorkload).
+      Press DOWN for the backup screenshots.
+    </aside>
+  </section>
+  <section class="backup">
+    <span class="backup-tag">Backup</span><h3>Running the platform: the version and the cluster operators</h3>
+    <div class="shot-pair">
+      <figure><div class="shot" data-src="images/demo2-update-settings.webp" data-caption="Administration, Cluster Settings, Details: current version, channel, update status"></div><figcaption>1 · Version, channel and available updates</figcaption></figure>
+      <figure><div class="shot" data-src="images/demo2-update-operators.webp" data-caption="Cluster Settings, ClusterOperators: each platform component with its version and status"></div><figcaption>2 · The cluster operators - the platform's components</figcaption></figure>
+    </div>
+    <aside class="notes">
+      Left: the Cluster Settings page - the running OpenShift version, the
+      update channel, and the versions the cluster can update to. Right:
+      the cluster operators, one per platform component, each with its
+      version and health. An update moves all of them, then the nodes, to
+      the new release.
+    </aside>
+  </section>
+  <section class="backup">
+    <span class="backup-tag">Backup</span><h3>Running the platform: add-on operators and monitoring</h3>
+    <div class="shot-pair">
+      <figure><div class="shot" data-src="images/demo2-platform-installed-operators.webp" data-caption="Operators, Installed Operators: each add-on with its version, channel and approval"></div><figcaption>1 · Add-on operators - each with its own channel</figcaption></figure>
+      <figure><div class="shot" data-src="images/demo2-platform-alerting.webp" data-caption="Observe, Alerting: the platform's alert rules and current alerts"></div><figcaption>2 · Built-in monitoring: alerts for the platform</figcaption></figure>
+    </div>
+    <aside class="notes">
+      Left: add-on operators installed from OperatorHub, each following its
+      own update channel, with automatic or manual approval of updates.
+      Right: the built-in monitoring - alert rules that ship with the
+      platform, and the alerts currently firing.
+    </aside>
+  </section>
+</section>
+
+<!-- ================================================================ DIAGNOSTICS -->
+<section>
+  <h2>When access goes wrong</h2>
+  <p class="subheading">"Forbidden" always names the user, the verb, the resource and the project</p>
+  <div class="steps">
+    <ol>
+      <li>Who am I, really? Which <b>groups</b>?</li>
+      <li>What may I do here - and who else may?</li>
+      <li>Not in the group yet? The last <b>sync</b></li>
+      <li>Pod not created: the <b>SCC</b> event</li>
+      <li>Can't log in: the OAuth server's log</li>
+    </ol>
+    <div>
+      <p class="cli-label">First looks</p>
+<pre><code class="language-bash">oc whoami; oc get user "~" -o yaml
+oc auth can-i --list -n &lt;project&gt;
+oc adm policy who-can &lt;verb&gt; &lt;resource&gt; -n &lt;project&gt;
+oc get rolebindings -n &lt;project&gt; -o wide
+oc get group &lt;group&gt; -o yaml
+oc auth can-i &lt;verb&gt; &lt;resource&gt; --as=&lt;user&gt; \
+  --as-group=&lt;group&gt;
+oc get events --field-selector reason=FailedCreate
+oc logs -n openshift-authentication \
+  deploy/oauth-openshift | grep &lt;user&gt;</code></pre>
+    </div>
+  </div>
+  <aside class="notes">
+    A short checklist, built from what we saw today. A Forbidden message is
+    unusually precise: it says which user, which verb, which resource and
+    which project. Start with oc whoami - surprisingly often the answer is
+    "I'm logged in as someone else" - and oc get user "~" shows your
+    identity and groups.
+
+    oc auth can-i --list shows everything you may do in a project; oc adm
+    policy who-can turns it around: who may do this? An admin can test as
+    someone else with --as (and --as-group for their groups) without
+    knowing their password. If a person should be in a group but isn't,
+    look at the group's sync annotation - when did the sync last run, and is
+    the person in that group in the directory? A Deployment without pods is
+    often an SCC refusal: the ReplicaSet's FailedCreate events say so.
+    Failed logins are in the OAuth server's log, in
+    openshift-authentication - usually a wrong bind password, a CA problem
+    with ldaps, or a filter that doesn't match the user.
+  </aside>
+</section>
+
+<!-- ================================================================ WRAP-UP -->
+<section>
+  <h2>What we just did</h2>
+  <p class="subheading">The plan from the start - in OpenShift terms</p>
+  <ul>
+    <li>An LDAP identity provider next to htpasswd: Users and Identities</li>
+    <li>The directory's password policy: a locked account can't log in</li>
+    <li>LDAP group sync (a CronJob): Groups from the directory</li>
+    <li>RoleBindings to groups: <code>edit</code> and <code>view</code> in a project</li>
+    <li>A custom ClusterRole per project; <code>cluster-reader</code> with a ClusterRoleBinding</li>
+    <li>A ServiceAccount allowed to use SCC <code>anyuid</code> - nothing else is</li>
+    <li>Access changed in the directory - no OpenShift object edited</li>
+    <li>Cluster Version Operator and mirror registry, OLM and OperatorHub, built-in monitoring</li>
+  </ul>
+  <aside class="notes">
+    The same points as "What we will cover today", with the names you saw
+    on screen. People log in through an identity provider - here LDAP,
+    next to the htpasswd file - and OpenShift creates Users and Identities
+    for them, and the directory's password policy - lockout, here - applies
+    to those logins. Teams come from the directory through group sync. Access is
+    granted with RoleBindings to groups in a project, or ClusterRoleBindings
+    for the whole cluster, using the built-in roles or a small custom one.
+    Applications get service accounts, and only those get looser SCCs.
+    When someone changes jobs, the directory changes and OpenShift follows.
+    And the platform keeps itself current through the Cluster Version
+    Operator, optionally from your own mirror registry; add-ons come as
+    operators from OperatorHub, and monitoring is built in.
+
+    One recommendation to take home: write down your access model - which
+    directory groups get which role where - and keep the bindings in Git,
+    applied by Argo CD. Then "who can do what" is a file you can review.
+  </aside>
+</section>
+
+<!-- ================================================================ Q&A -->
+<section class="no-chrome qa">
+  <h1>Q&amp;A</h1>
+  <div class="banner"></div>
+  <p class="thanks">Thank you for attending - let's talk</p>
+  <ul class="discuss">
+    <li>Was this useful?</li>
+    <li>Is the format right?</li>
+    <li>What would you like to see next?</li>
+  </ul>
+  <p class="slides-url">The slides, commands included:<br><a href="https://redhat-na-ssa.github.io/user-group/demo2-admin/" target="_blank">redhat-na-ssa.github.io/user-group/demo2-admin</a></p>
+  <figure class="qr-box">
+    <div class="qr" data-url="https://redhat-na-ssa.github.io/user-group/demo2-admin/"></div>
+    <figcaption>Presentation source</figcaption>
+  </figure>
+  <aside class="notes">
+    Open the floor: questions first, then the prompts on the slide. Access
+    questions tend to be site-specific - which directory (IdM, Active
+    Directory, a SSO service), how teams are organised, who may create
+    projects, how kubeadmin is handled. Note them as candidates for an
+    architecture review: an access model for the cluster is a natural one.
+
+    Write everything down in the follow-up app - open it from your own
+    bookmark in a separate tab; it is not linked from the deck. Finally,
+    point at the QR code: the deck, with the concept slides, backup
+    screenshots and commands, stays online.
+  </aside>
+</section>
+
+</div></div>
+<script src="../reveal/reveal.js"></script>
+<script src="../reveal/plugin/notes.js"></script>
+<script src="../reveal/plugin/highlight.js"></script>
+<script src="../lib/qrcode.js"></script>
+<script src="../common/deck.js"></script>
+<script>Deck.init();</script>
+</body>
+</html>

@@ -1,0 +1,47 @@
+# Settings for every demo 2 playbook, read from demo.env - the one place they
+# are kept (common/workspace.sh reads the same file)
+- name: Settings from demo.env
+  ansible.builtin.shell: |
+    set -eu
+    source "{{ playbook_dir }}/demo.env"
+    jq -n --arg ns "$NS" --arg ns_display "$NS_DISPLAY" --arg ns_description "$NS_DESCRIPTION" \
+      --arg admin_user "$ADMIN_USER" --arg edit_user "$EDIT_USER" --arg view_user "$VIEW_USER" \
+      --arg idm_ns "$IDM_NS" --arg idp_name "$IDP_NAME" --arg ldap_url "$LDAP_URL" \
+      --arg ldap_suffix "$LDAP_SUFFIX" --arg ldap_bind_dn "$LDAP_BIND_DN" \
+      --arg ldap_group_filter "$LDAP_GROUP_FILTER" '$ARGS.named'
+  args:
+    executable: /bin/bash
+  register: demo_env
+  changed_when: false
+
+- name: Use the settings
+  ansible.builtin.set_fact:
+    "{{ item.key }}": "{{ item.value }}"
+  loop: "{{ demo_env.stdout | from_json | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}={{ item.value }}"
+
+# Also checks the connection: reading oauth/cluster needs a cluster admin
+- name: Read the cluster OAuth configuration
+  kubernetes.core.k8s_info:
+    api_version: config.openshift.io/v1
+    kind: OAuth
+    name: cluster
+  register: oauth
+
+- name: Identity providers - the demo's and everybody else's
+  ansible.builtin.set_fact:
+    other_idps: "{{ oauth.resources[0].spec.identityProviders | default([]) | rejectattr('name', 'equalto', idp_name) | list }}"
+    demo_idp: "{{ oauth.resources[0].spec.identityProviders | default([]) | selectattr('name', 'equalto', idp_name) | list }}"
+
+# Cluster-scoped objects the demo creates live (Parts 3, 5, 6, 8) or that
+# setup creates; teardown removes exactly these
+- name: Cluster-scoped demo objects
+  ansible.builtin.set_fact:
+    demo_groups: [team-dev, team-ops]
+    directory_users: [dev1, dev2, ops1]
+    demo_clusterroles: [pod-restarter, demo2-ldap-group-sync]
+    demo_clusterrolebindings: [team-ops-cluster-reader, demo2-ldap-group-sync]
+    # IdM layout (DEMO-SCRIPT.md, "The directory")
+    ldap_users_dn: "cn=users,cn=accounts,{{ ldap_suffix }}"
+    ldap_groups_dn: "cn=groups,cn=accounts,{{ ldap_suffix }}"

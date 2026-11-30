@@ -1,0 +1,18 @@
+# Part 5 (admin): operations may READ the whole cluster - every project,
+# nodes, operators - but not Secrets, and change nothing. A ClusterRoleBinding:
+# no namespace, valid everywhere.
+#   oc create -f team-ops-cluster-reader.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: team-ops-cluster-reader
+  labels:
+    app.kubernetes.io/part-of: demo2-admin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-reader
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: team-ops

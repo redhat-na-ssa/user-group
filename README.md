@@ -18,7 +18,7 @@ The decks are published on GitHub Pages:
 | Demo | Directory | Status |
 |---|---|---|
 | 1 - OpenShift fundamentals (pods, services, routes, deployments, pipelines, RBAC) | [demo1-fundamentals/](demo1-fundamentals/) | Ready (shell scripts, to be converted to Ansible) |
-| 2 - OpenShift admin overview | - | Planned |
+| 2 - OpenShift admin: identity and access (LDAP identity provider and password policy, group sync, RBAC per project and cluster-wide, custom roles, service accounts and SCCs; updates, operators and monitoring in brief) | [demo2-admin/](demo2-admin/) | Scaffold (concept slides done; demo parts and automation drafted, not yet run) |
 | 3 - Resource management (requests and limits, quotas, overcommit, right-sizing) | [demo3-resources/](demo3-resources/) | Ready |
 | 4 - OpenShift storage (PV/PVC, CSI, ODF, snapshots, OADP) | [demo4-storage/](demo4-storage/) | In progress |
 | 5 - External secret management (HashiCorp Vault) | - | Planned |
@@ -97,6 +97,14 @@ Each demo's own README or `DEMO-SCRIPT.md` has the details. In short:
 ./verify.sh      # before every presentation
 ./reset.sh       # back to the start state after a run
 ./teardown.sh    # remove everything
+
+# Demo 2 (Ansible, scaffold - not yet run end to end). Adds an LDAP identity
+# provider to oauth/cluster (next to the existing ones): setup and teardown
+# roll the OAuth server; reset.yml leaves the provider in place.
+.venv/bin/ansible-playbook demo2-admin/setup.yml
+.venv/bin/ansible-playbook demo2-admin/verify.yml
+.venv/bin/ansible-playbook demo2-admin/reset.yml
+.venv/bin/ansible-playbook demo2-admin/teardown.yml
 
 # Demo 3 (Ansible, from the repo root)
 .venv/bin/ansible-playbook demo3-resources/setup.yml

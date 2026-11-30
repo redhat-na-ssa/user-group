@@ -1,0 +1,30 @@
+# Part 6 (dev1): an old application that insists on running as root (UID 0).
+# The default SCC (restricted-v2) refuses it: the Deployment is created, but
+# no pod ever appears - the ReplicaSet's events say why.
+#   oc create -f legacy-app.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: legacy-app
+  labels:
+    app: legacy-app
+    app.kubernetes.io/part-of: team-app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: legacy-app
+  template:
+    metadata:
+      labels:
+        app: legacy-app
+    spec:
+      securityContext:
+        runAsUser: 0
+      containers:
+        - name: legacy
+          image: registry.access.redhat.com/ubi9/ubi-minimal:latest
+          command: [/bin/sh, -c, 'echo "running as: $(id)"; sleep infinity']
+          resources:
+            requests: {cpu: 5m, memory: 16Mi}
+            limits: {memory: 64Mi}

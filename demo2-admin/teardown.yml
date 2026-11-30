@@ -1,0 +1,111 @@
+# Demo 2 - OpenShift admin: remove everything the demo created - both
+# projects (directory, sync job, team app), the "demo-directory" identity
+# provider and its bind Secret, the synced groups, the directory users' User
+# and Identity objects, and the demo's ClusterRoles and ClusterRoleBindings.
+# The cluster's other identity providers, users and roles are not touched.
+#
+#   .venv/bin/ansible-playbook demo2-admin/teardown.yml
+- name: Demo 2 - teardown
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../common/vars.yml
+  tasks:
+    - name: Settings
+      ansible.builtin.include_tasks: tasks/settings.yml
+
+    # First, so nobody can log in through it while the rest goes away
+    - name: Remove identity provider {{ idp_name }} (the others are written back unchanged)
+      kubernetes.core.k8s:
+        state: patched
+        merge_type: merge
+        definition:
+          apiVersion: config.openshift.io/v1
+          kind: OAuth
+          metadata:
+            name: cluster
+          spec:
+            identityProviders: "{{ other_idps }}"
+      when: demo_idp | length > 0
+
+    - name: Remove the bind Secret
+      kubernetes.core.k8s:
+        state: absent
+        api_version: v1
+        kind: Secret
+        namespace: openshift-config
+        name: "{{ idp_name }}-bind"
+
+    - name: Remove the projects
+      kubernetes.core.k8s:
+        state: absent
+        api_version: v1
+        kind: Namespace
+        name: "{{ item }}"
+        wait: true
+        wait_timeout: 600
+      loop:
+        - "{{ ns }}"
+        - "{{ idm_ns }}"
+
+    - name: Remove the synced groups
+      kubernetes.core.k8s:
+        state: absent
+        api_version: user.openshift.io/v1
+        kind: Group
+        name: "{{ item }}"
+      loop: "{{ demo_groups }}"
+
+    - name: Remove the demo's ClusterRoleBindings
+      kubernetes.core.k8s:
+        state: absent
+        api_version: rbac.authorization.k8s.io/v1
+        kind: ClusterRoleBinding
+        name: "{{ item }}"
+      loop: "{{ demo_clusterrolebindings }}"
+
+    - name: Remove the demo's ClusterRoles
+      kubernetes.core.k8s:
+        state: absent
+        api_version: rbac.authorization.k8s.io/v1
+        kind: ClusterRole
+        name: "{{ item }}"
+      loop: "{{ demo_clusterroles }}"
+
+    # Users and identities: only those that came from the demo's provider
+    - name: Read identities
+      kubernetes.core.k8s_info:
+        api_version: user.openshift.io/v1
+        kind: Identity
+      register: identities
+
+    - name: Read the directory users
+      kubernetes.core.k8s_info:
+        api_version: user.openshift.io/v1
+        kind: User
+        name: "{{ item }}"
+      loop: "{{ directory_users }}"
+      register: users
+
+    - name: Remove identities from {{ idp_name }}
+      kubernetes.core.k8s:
+        state: absent
+        api_version: user.openshift.io/v1
+        kind: Identity
+        name: "{{ item.metadata.name }}"
+      loop: "{{ identities.resources | selectattr('providerName', 'equalto', idp_name) | list }}"
+      loop_control:
+        label: "{{ item.metadata.name }}"
+
+    # A user with an identity from another provider is somebody else's: kept
+    - name: Remove users that only logged in through {{ idp_name }}
+      kubernetes.core.k8s:
+        state: absent
+        api_version: user.openshift.io/v1
+        kind: User
+        name: "{{ item.metadata.name }}"
+      loop: "{{ users.results | map(attribute='resources') | flatten }}"
+      loop_control:
+        label: "{{ item.metadata.name }}"
+      when: item.identities | default([]) | reject('match', idp_name ~ ':') | list | length == 0

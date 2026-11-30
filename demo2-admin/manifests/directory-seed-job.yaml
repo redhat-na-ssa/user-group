@@ -1,0 +1,43 @@
+# Loads directory-seed into the directory once it answers: the entries
+# (seed.ldif, with the ocp-bind password filled in) and the password policy
+# (policy.ldif). ldapadd -c skips entries that already exist. The job then
+# checks that ocp-bind can bind and sees team-dev's members - exactly what
+# OpenShift's login and group sync need. Created by setup.yml when missing.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: directory-seed
+spec:
+  backoffLimit: 20
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: seed
+          image: quay.io/389ds/dirsrv:latest
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -u
+              H=ldap://directory:3389
+              until ldapsearch -x -H $H -b "" -s base >/dev/null 2>&1; do echo waiting for the directory; sleep 5; done
+              sed "s|@BIND_PASSWORD@|$(cat /run/secrets/ocp-bind/password)|" /seed/seed.ldif > /tmp/seed.ldif
+              ldapadd -c -x -H $H -D "cn=Directory Manager" -y /run/secrets/directory-admin/password -f /tmp/seed.ldif || true
+              rm -f /tmp/seed.ldif
+              ldapmodify -x -H $H -D "cn=Directory Manager" -y /run/secrets/directory-admin/password -f /seed/policy.ldif
+              ldapsearch -x -LLL -H $H -D uid=ocp-bind,cn=sysaccounts,cn=etc,dc=demo,dc=example -y /run/secrets/ocp-bind/password \
+                -b cn=groups,cn=accounts,dc=demo,dc=example "(cn=team-dev)" member | grep -q "^member: uid=dev1,"
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+          volumeMounts:
+            - {name: seed, mountPath: /seed}
+            - {name: admin, mountPath: /run/secrets/directory-admin, readOnly: true}
+            - {name: bind, mountPath: /run/secrets/ocp-bind, readOnly: true}
+      volumes:
+        - name: seed
+          configMap: {name: directory-seed}
+        - name: admin
+          secret: {secretName: directory-admin}
+        - name: bind
+          secret: {secretName: ocp-bind}

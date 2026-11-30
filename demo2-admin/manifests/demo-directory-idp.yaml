@@ -1,0 +1,28 @@
+# The demo's identity provider, as setup.yml adds it to oauth/cluster - next to
+# the providers already there, which it never changes. Shown in Part 1; not
+# applied by hand (oauth/cluster holds a LIST of providers: replacing it with
+# this one would lock everybody else out).
+#   oc get oauth cluster -o yaml
+apiVersion: config.openshift.io/v1
+kind: OAuth
+metadata:
+  name: cluster
+spec:
+  identityProviders:
+    # ... the cluster's existing providers stay here ...
+    - name: demo-directory            # the button on the login page
+      mappingMethod: claim            # one User per login name
+      type: LDAP
+      ldap:
+        # who may log in: people under cn=users,cn=accounts (as in IdM), by uid
+        url: ldap://directory.demo-idm.svc:3389/cn=users,cn=accounts,dc=demo,dc=example?uid?sub?(objectClass=inetOrgPerson)
+        insecure: true                # demo only - production: ldaps:// and "ca:"
+        # a system account that may only read users and groups
+        bindDN: uid=ocp-bind,cn=sysaccounts,cn=etc,dc=demo,dc=example
+        bindPassword:
+          name: demo-directory-bind   # Secret in openshift-config
+        attributes:
+          id: [dn]
+          preferredUsername: [uid]    # the OpenShift user name
+          name: [cn]
+          email: [mail]

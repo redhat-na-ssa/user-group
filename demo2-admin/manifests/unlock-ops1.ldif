@@ -1,0 +1,11 @@
+# Part 2 (admin, as the directory admin): unlock ops1 after three failed
+# logins. In real life: IdM web UI -> the user -> Unlock (ipa user-unlock ops1).
+# Not an OpenShift file - it goes to the directory:
+#   oc exec -i -n demo-idm deploy/directory -- ldapmodify -x -H ldap://localhost:3389 \
+#     -D "cn=Directory Manager" -y /run/secrets/directory-admin/password < unlock-ops1.ldif
+dn: uid=ops1,cn=users,cn=accounts,dc=demo,dc=example
+changetype: modify
+replace: passwordRetryCount
+passwordRetryCount: 0
+-
+replace: accountUnlockTime

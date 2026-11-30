@@ -28,6 +28,19 @@
           - manifests/guestbook-route-roundrobin.patch.yaml
           - manifests/guestbook-hpa.yaml
           - manifests/guestbook-eventlistener.yaml
+      - name: demo2-admin
+        title: "OpenShift Admin: Identity and Access"
+        files:
+          - manifests/demo-directory-idp.yaml
+          - manifests/unlock-ops1.ldif
+          - manifests/team-ops-view.yaml
+          - manifests/pod-restarter.yaml
+          - manifests/team-ops-cluster-reader.yaml
+          - manifests/legacy-app.yaml
+          - manifests/legacy-app-sa.yaml
+          - manifests/legacy-app-anyuid.yaml
+          - manifests/legacy-app-sa.patch.yaml
+          - manifests/dev1-to-ops.ldif
       - name: demo3-resources
         title: Resource Management
         files:

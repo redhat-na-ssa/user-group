@@ -1,0 +1,33 @@
+# Group sync configuration (oc adm groups sync --sync-config), rendered by
+# setup.yml into ConfigMap ldap-group-sync from the settings in demo.env.
+# Schema rfc2307: groups list their members' DNs in "member" - how Red Hat
+# IdM (and 389 DS) store groups. Active Directory: use activeDirectory or
+# augmentedActiveDirectory instead.
+kind: LDAPSyncConfig
+apiVersion: v1
+url: {{ ldap_url }}
+{% if ldap_url.startswith('ldap://') %}
+insecure: true                    # demo only - production: ldaps:// and "ca:"
+{% endif %}
+bindDN: {{ ldap_bind_dn }}
+bindPassword:
+  file: /etc/ldap-sync/secret/password
+rfc2307:
+  groupsQuery:
+    baseDN: {{ ldap_groups_dn }}
+    scope: sub
+    derefAliases: never
+    filter: "{{ ldap_group_filter }}"
+    pageSize: 0
+  groupUIDAttribute: dn
+  groupNameAttributes: [cn]
+  groupMembershipAttributes: [member]
+  usersQuery:
+    baseDN: {{ ldap_users_dn }}
+    scope: sub
+    derefAliases: never
+    pageSize: 0
+  userUIDAttribute: dn
+  userNameAttributes: [uid]
+  tolerateMemberNotFoundErrors: false
+  tolerateMemberOutOfScopeErrors: false

@@ -1,0 +1,125 @@
+# Demo 2 - OpenShift admin: is everything ready to present? Changes nothing
+# (the login check reuses the users dev1/ops1 that setup already created).
+#
+#   .venv/bin/ansible-playbook demo2-admin/verify.yml
+#
+# Ends with "All good - ready to present Demo 2", or the list of problems.
+# SCAFFOLD: the checks follow the draft demo; extend them as the parts settle.
+- name: Demo 2 - verify
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../common/vars.yml
+  tasks:
+    - name: Settings
+      ansible.builtin.include_tasks: tasks/settings.yml
+
+    - name: Read the cluster state
+      kubernetes.core.k8s_info:
+        api_version: "{{ item.api }}"
+        kind: "{{ item.kind }}"
+        namespace: "{{ item.ns | default(omit) }}"
+        name: "{{ item.name | default(omit) }}"
+      loop:
+        - {key: auth_co, api: config.openshift.io/v1, kind: ClusterOperator, name: authentication}
+        - {key: directory, api: apps/v1, kind: Deployment, ns: "{{ idm_ns }}", name: directory}
+        - {key: seed, api: batch/v1, kind: Job, ns: "{{ idm_ns }}", name: directory-seed}
+        - {key: cronjob, api: batch/v1, kind: CronJob, ns: "{{ idm_ns }}", name: ldap-group-sync}
+        - {key: sync_crb, api: rbac.authorization.k8s.io/v1, kind: ClusterRoleBinding, name: demo2-ldap-group-sync}
+        - {key: workloads, api: apps/v1, kind: Deployment, ns: "{{ ns }}"}
+        - {key: route, api: route.openshift.io/v1, kind: Route, ns: "{{ ns }}", name: webapp}
+        - {key: rbs, api: rbac.authorization.k8s.io/v1, kind: RoleBinding, ns: "{{ ns }}"}
+        - {key: sas, api: v1, kind: ServiceAccount, ns: "{{ ns }}", name: legacy-app}
+        - {key: groups, api: user.openshift.io/v1, kind: Group}
+        - {key: restarter, api: rbac.authorization.k8s.io/v1, kind: ClusterRole, name: pod-restarter}
+        - {key: reader_crb, api: rbac.authorization.k8s.io/v1, kind: ClusterRoleBinding, name: team-ops-cluster-reader}
+        - {key: self_prov, api: rbac.authorization.k8s.io/v1, kind: ClusterRoleBinding, name: self-provisioners}
+        - {key: dir_pod, api: v1, kind: Pod, ns: "{{ idm_ns }}"}
+      loop_control:
+        label: "{{ item.key }}"
+      register: reads
+
+    - name: Index the results
+      ansible.builtin.set_fact:
+        st: "{{ dict(reads.results | map(attribute='item.key') | zip(reads.results | map(attribute='resources'))) }}"
+
+    - name: Team app answers at its Route
+      ansible.builtin.uri:
+        url: "https://{{ st.route[0].spec.host }}/"
+        validate_certs: false
+      register: page
+      failed_when: false
+      when: st.route | length > 0
+
+    - name: The directory users can log in through {{ idp_name }}
+      ansible.builtin.shell: |
+        set -eu
+        kc=$(mktemp)
+        trap 'rm -f "$kc"' EXIT
+        KUBECONFIG="$kc" oc login "{{ ocp_api }}" -u "{{ item }}" -p "{{ demo_user_password }}" \
+          --insecure-skip-tls-verify=true >/dev/null
+        KUBECONFIG="$kc" oc get user "~" -o jsonpath='{.identities[0]}'
+      loop: ["{{ edit_user }}", "{{ view_user }}"]
+      register: logins
+      failed_when: false
+      changed_when: false
+
+    - name: Directory - who is in team-ops?
+      kubernetes.core.k8s_exec:
+        namespace: "{{ idm_ns }}"
+        pod: >-
+          {{ (st.dir_pod | selectattr('metadata.labels.app', 'defined')
+              | selectattr('metadata.labels.app', 'equalto', 'directory') | list
+              + [{'metadata': {'name': 'no-directory-pod'}}]) | map(attribute='metadata.name') | first }}
+        command: >-
+          ldapsearch -x -LLL -H ldap://localhost:3389 -D "cn=Directory Manager"
+          -y /run/secrets/directory-admin/password -b {{ ldap_groups_dn }} (cn=team-ops) member
+      register: team_ops
+      failed_when: false
+      changed_when: false
+      when: st.directory | length > 0
+
+    - name: Checks
+      vars:
+        co: "{{ st.auth_co[0].status.conditions | items2dict(key_name='type', value_name='status') }}"
+        webapp: "{{ st.workloads | selectattr('metadata.name', 'equalto', 'webapp') | list }}"
+        group_rbs: >-
+          {{ st.rbs | selectattr('subjects', 'defined') | map(attribute='subjects') | flatten
+             | selectattr('kind', 'equalto', 'Group') | list }}
+      ansible.builtin.set_fact:
+        checks:
+          - name: "Identity provider {{ idp_name }} in oauth/cluster, next to {{ other_idps | map(attribute='name') | join(', ') }}"
+            ok: "{{ demo_idp | length == 1 and other_idps | length > 0 }}"
+          - name: "Authentication operator settled (Available, not Progressing)"
+            ok: "{{ co.Available == 'True' and co.Progressing == 'False' }}"
+          - name: "Directory running and seeded"
+            ok: "{{ (st.directory[0].status.availableReplicas | default(0)) == 1 and (st.seed[0].status.succeeded | default(0)) >= 1 }}"
+          - name: "Group sync CronJob and its ClusterRoleBinding"
+            ok: "{{ st.cronjob | length == 1 and st.sync_crb | length == 1 }}"
+          - name: "{{ edit_user }} and {{ view_user }} log in through {{ idp_name }} (not locked out)"
+            ok: "{{ logins.results | map(attribute='rc') | select('equalto', 0) | list | length == 2
+                    and logins.results | map(attribute='stdout') | select('match', idp_name ~ ':') | list | length == 2 }}"
+          - name: "Team app (2 replicas) answering"
+            ok: "{{ webapp | length == 1 and (webapp[0].status.availableReplicas | default(0)) == 2 and (page.status | default(0)) == 200 }}"
+          - name: "Directory at the start: dev1 not in team-ops (Part 8 not done)"
+            ok: "{{ (team_ops.rc | default(1)) == 0 and 'uid=dev1,' not in team_ops.stdout }}"
+          - name: "Nothing left from a previous run (groups, group RoleBindings, pod-restarter, cluster-reader binding, legacy-app)"
+            ok: >-
+              {{ st.groups | map(attribute='metadata.name') | intersect(demo_groups) | length == 0
+                 and group_rbs | length == 0 and st.restarter | length == 0 and st.reader_crb | length == 0
+                 and st.sas | length == 0 and st.workloads | length == 1 }}
+          - name: "Self-provisioning as expected for Part 1 (self-provisioners bound to system:authenticated:oauth)"
+            ok: >-
+              {{ st.self_prov | length == 1 and
+                 'system:authenticated:oauth' in (st.self_prov[0].subjects | default([]) | map(attribute='name') | list) }}
+
+    - name: Results
+      ansible.builtin.debug:
+        msg: "{{ checks | map(attribute='ok') | map('ternary', 'ok     ', 'FAILED ') | zip(checks | map(attribute='name')) | map('join') | list }}"
+
+    - name: Verdict
+      ansible.builtin.assert:
+        that: checks | rejectattr('ok') | list | length == 0
+        fail_msg: "Not ready - fix the FAILED lines above (reset.yml clears a previous run)"
+        success_msg: "All good - ready to present Demo 2"

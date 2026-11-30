@@ -108,6 +108,14 @@ Builds: use OpenShift Pipelines (Tekton), not a bare S2I BuildConfig - pipelines
 
 Internal note - both storage and networking has been covered, including limits/quotas.  This would probably need to be a IDM configuration, covering how access and roles are managed, options etc.
 
+Directory `demo2-admin/` (scaffold). Networking, storage and limits/quotas are not repeated: one recap slide links to the demo 6, 4 and 3 decks (relative links, `../demoN-<name>/`). The focus is identity and access - how a user's rights are changed per project and cluster-wide. Upgrades / mirror registry, operators and monitoring are concept slides only (one overview, details as DOWN slides) plus an optional look-only part.
+
+- namespaces: `demo-admin` (the team app `webapp`; only the admin has access at the start) and `demo-idm` (the directory, plus a suspended group-sync CronJob run by hand in the demo).
+- The directory, for now: an in-cluster stand-in in `demo-idm` (389 Directory Server, the LDAP server inside IdM) - easy to reset, no risk to lab infrastructure. It is laid out like IdM (`cn=users,cn=accounts`, `cn=groups,cn=accounts`), OpenShift binds as a system account (`uid=ocp-bind,cn=sysaccounts,cn=etc`), and it has a lockout password policy (the "IdM policies are enforced" point). Directory settings (URL, suffix, bind DN, group filter) are in `demo.env`, so moving to the lab IPA later is mostly configuration - see demo2-admin/DEMO-SCRIPT.md, "Moving to a real IdM". Never put IPA server names in a deck.
+- Identities: admin (htpasswd, `ADMIN_USER`); `dev1` (EDIT_USER) and `ops1` (VIEW_USER) are **directory** users who log in through the LDAP provider `demo-directory` - all their access comes from directory groups `team-dev` / `team-ops`, never from per-user bindings. dev2 is in the directory but never logs in.
+- Hands off the cluster's logins: setup ADDS the `demo-directory` provider to `oauth/cluster` and writes the other providers back unchanged; teardown removes only it; `reset.yml` leaves it in place (each change rolls the OAuth server). Self-provisioning is shown, never changed. Details in demo2-admin/DEMO-SCRIPT.md.
+- Demo order: 1 identity providers, 2 the directory's password policy (lockout), 3 group sync, 4 project access by group, 5 custom role (pod-restarter), 6 cluster-reader (ClusterRoleBinding), 7 service account + SCC anyuid, 8 dev1 changes teams in the directory -> rights follow, 9 optional: updates, operators, monitoring (look only).
+
 Key areas this talk will cover
 
 * OpenShift Networking
@@ -118,6 +126,10 @@ Key areas this talk will cover
 * System Upgrade - Cluster Operator Updates and "standard" operator workloads.
   * How to maintain an internal registry with the container images needed to run/upgrade clusters instead of having each cluster download from *.redhat.com. 
 * Authentication/Authorization
+* Installing/managing operators
+* Monitoring/observability
+
+There's a local network IPA server infrastructure for this lab. There is a lab run set of IPA servers. A group on this system, setup a few demo users belonging to that group and be able to show the integration meaning user policies from the IDM (password policies for instance) can be enforced and control access to OCP.  There are 3 servers right now ipa1, ipa3 and ipa4 all in .peterlarsen.org (all the server names should be configurable and avoid hardcoding the values in the deck). We'll need to find a way to setup a service account or other way for the IDM feature to reach the servers for the purpose authentication of users.
 
 ## Demo 3 - Resource Management in OpenShift
 

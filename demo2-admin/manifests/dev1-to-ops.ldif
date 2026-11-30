@@ -1,0 +1,15 @@
+# Part 8 (admin, as the directory admin): dev1 moves from development to
+# operations. In real life: a change in the IdM / Active Directory console
+# (IdM: ipa group-remove-member team-dev --users=dev1; ipa group-add-member ...).
+# Not an OpenShift file - it goes to the directory:
+#   oc exec -i -n demo-idm deploy/directory -- ldapmodify -x -H ldap://localhost:3389 \
+#     -D "cn=Directory Manager" -y /run/secrets/directory-admin/password < dev1-to-ops.ldif
+dn: cn=team-dev,cn=groups,cn=accounts,dc=demo,dc=example
+changetype: modify
+delete: member
+member: uid=dev1,cn=users,cn=accounts,dc=demo,dc=example
+
+dn: cn=team-ops,cn=groups,cn=accounts,dc=demo,dc=example
+changetype: modify
+add: member
+member: uid=dev1,cn=users,cn=accounts,dc=demo,dc=example

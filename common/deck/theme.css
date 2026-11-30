@@ -337,3 +337,11 @@
 .reveal .cni .procon .pro li::before { content: "+"; color: #7fc460; }
 .reveal .cni .procon .con li::before { content: "\2212"; color: var(--rh-red); }
 .cni svg { width: 100%; max-height: 760px; }
+
+/* Recap of earlier sessions (admin overview): a services card per session,
+   ending in a link to that session's deck */
+.services .card .deck-link {
+  display: inline-block; margin-top: 1.1em; font-size: 0.62em;
+  font-family: var(--r-heading-font); letter-spacing: 0.03em;
+}
+.services .card .deck-link::after { content: " \2192"; }

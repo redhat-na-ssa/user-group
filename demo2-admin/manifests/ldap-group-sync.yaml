@@ -1,0 +1,77 @@
+# Group sync: copies the directory's groups (and who is in them) into
+# OpenShift Group objects - the production pattern, a CronJob running
+# "oc adm groups sync" as its own service account. Created by setup.yml in
+# demo-idm, suspended: the demo runs it by hand (Parts 3 and 8)
+#   oc create job --from=cronjob/ldap-group-sync <name> -n demo-idm
+# In production: unsuspend it (every 15 minutes here).
+# Its configuration, ConfigMap ldap-group-sync, is made by setup.yml from
+# templates/ldap-sync.yaml.j2 (directory settings in demo.env); it binds as
+# the system account ocp-bind (Secret ocp-bind).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ldap-group-sync
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: ldap-group-sync
+spec:
+  schedule: "*/15 * * * *"
+  suspend: true
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          serviceAccountName: ldap-group-sync
+          restartPolicy: Never
+          containers:
+            - name: sync
+              # the cluster's own oc image (image stream openshift/cli)
+              image: image-registry.openshift-image-registry.svc:5000/openshift/cli:latest
+              command:
+                - oc
+                - adm
+                - groups
+                - sync
+                - --sync-config=/etc/ldap-sync/config/ldap-sync.yaml
+                - --confirm
+              resources:
+                requests: {cpu: 10m, memory: 64Mi}
+              volumeMounts:
+                - {name: config, mountPath: /etc/ldap-sync/config, readOnly: true}
+                - {name: secret, mountPath: /etc/ldap-sync/secret, readOnly: true}
+          volumes:
+            - name: config
+              configMap: {name: ldap-group-sync}
+            - name: secret
+              secret: {secretName: ocp-bind}
+---
+# What the sync job may do: manage Group objects, nothing else
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: demo2-ldap-group-sync
+  labels:
+    app.kubernetes.io/part-of: demo2-admin
+rules:
+  - apiGroups: [user.openshift.io]
+    resources: [groups]
+    verbs: [get, list, watch, create, update, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: demo2-ldap-group-sync
+  labels:
+    app.kubernetes.io/part-of: demo2-admin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: demo2-ldap-group-sync
+subjects:
+  - kind: ServiceAccount
+    name: ldap-group-sync
+    namespace: demo-idm

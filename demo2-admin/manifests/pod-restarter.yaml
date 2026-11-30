@@ -1,0 +1,37 @@
+# Part 4 (admin): a role of our own - exactly what an on-call operator needs:
+# look at the app, restart pods (delete them; the Deployment makes new ones),
+# scale. Nothing else: no edits, no secrets.
+# Defined ONCE for the cluster (ClusterRole), granted per project (RoleBinding).
+#   oc create -f pod-restarter.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: pod-restarter
+  labels:
+    app.kubernetes.io/part-of: demo2-admin
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch, delete]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+  - apiGroups: [apps]
+    resources: [deployments, replicasets]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments/scale]
+    verbs: [get, update, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: team-ops-pod-restarter
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: pod-restarter
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: team-ops
