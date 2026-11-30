@@ -47,7 +47,7 @@ spec:
             - name: config
               configMap: {name: ldap-group-sync}
             - name: secret
-              secret: {secretName: ocp-bind}
+              secret: {secretName: ocp-bind, defaultMode: 0440}
 ---
 # What the sync job may do: manage Group objects, nothing else
 apiVersion: rbac.authorization.k8s.io/v1

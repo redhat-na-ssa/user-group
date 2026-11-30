@@ -30,12 +30,19 @@ done
 oc project demo-admin >/dev/null 2>&1
 WEBAPP_URL=https://webapp-demo-admin.$APPS
 API=$(oc whoami --show-server 2>/dev/null)
-# dir_admin ARGS: run an LDAP tool in the directory pod as the directory admin
-# (cn=Directory Manager), e.g.  dir_admin ldapsearch -b cn=config -s base passwordLockout
+# dir_admin TOOL ARGS: run an LDAP tool (ldapsearch, ldapmodify) in the
+# directory pod as the directory admin (cn=Directory Manager), e.g.
+#   dir_admin ldapsearch -b cn=config -s base passwordLockout
+#   dir_admin ldapmodify < unlock-ops1.ldif
+# The password is copied to a private temp file in the pod (the LDAP tools
+# warn about the group-readable Secret file).
 dir_admin() {
   local tool=$1; shift
-  oc exec -i -n demo-idm deploy/directory -- "$tool" -x -LLL -H ldap://localhost:3389 \
-    -D "cn=Directory Manager" -y /run/secrets/directory-admin/password "$@"
+  local fmt=; [ "$tool" = ldapsearch ] && fmt=-LLL
+  oc exec -i -n demo-idm deploy/directory -- sh -c '
+    f=$(mktemp); cat /run/secrets/directory-admin/password > "$f"
+    t=$1; shift; "$t" -y "$f" "$@"; rc=$?; rm -f "$f"; exit $rc' \
+    dir_admin "$tool" $fmt -x -H ldap://localhost:3389 -D "cn=Directory Manager" "$@"
 }
 CHEATSHEET=$(realpath "${BASH_SOURCE[0]:-cheatsheet.sh}")
 # cheat: every part from the first section header on; cheat N: part N only
@@ -52,16 +59,20 @@ return 0 2>/dev/null || true
 oc get oauth cluster -o jsonpath='{range .spec.identityProviders[*]}{.name}{"  "}{.type}{"\n"}{end}'   # htpasswd + the directory
 cat demo-directory-idp.yaml                        # what setup added: an LDAP provider, a read-only bind account
 oc get users                                       # dev1, ops1: made at their first login
-oc get identities                                  # demo-directory:uid=dev1,... - which door each login used
+oc get identities                                  # directory logins: provider + a long encoded id
+oc get user dev1 -o jsonpath='{.identities[0]}{"\n"}'   # demo-directory:dWlk... - which door, which entry
+oc get identities -o go-template='{{range .items}}{{if eq .providerName "demo-directory"}}{{.user.name}}  {{base64decode .providerUserName}}{{"\n"}}{{end}}{{end}}'   # decoded: each user's DN
+dir_admin ldapsearch -b uid=dev1,cn=users,cn=accounts,dc=demo,dc=example -s base cn mail   # that entry: Dana Developer
 oc whoami                                          # dev1: logged in through the directory
-oc get projects                                    # nothing yet - no one gave dev1 anything
+oc get projects                                    # only openshift-virtualization-os-images: shared VM boot images
 oc auth can-i create projectrequests               # yes: any logged-in user may create a project
 
 # ---------------------------------------------------------------- 2 - The directory's rules apply: password policy (admin)
 dir_admin ldapsearch -b cn=config -s base passwordLockout passwordMaxFailure passwordLockoutDuration   # 3 failures: locked 10 min
 # console, ops1's private window: demo-directory, ops1 with a wrong password 3 times, then welcome1 - refused
 for i in 1 2 3; do oc login "$API" --kubeconfig=locktest.kubeconfig -u ops1 -p wrong-password >/dev/null 2>&1; done   # laptop: the same from the CLI
-oc login "$API" --kubeconfig=locktest.kubeconfig -u ops1 -p welcome1   # laptop: Login failed - right password, locked account
+oc login "$API" --kubeconfig=locktest.kubeconfig -u ops1 -p welcome1   # laptop: InternalError 500 - right password, locked account
+oc logs -n openshift-authentication -l app=oauth-openshift --since=10m | grep ops1   # why: "Exceed password retry limit" - the directory said no
 dir_admin ldapsearch -b cn=users,cn=accounts,dc=demo,dc=example "(uid=ops1)" passwordRetryCount accountUnlockTime   # locked until ...
 dir_admin ldapmodify < unlock-ops1.ldif            # the directory admin unlocks (IdM: ipa user-unlock ops1)
 oc login "$API" --kubeconfig=locktest.kubeconfig -u ops1 -p welcome1; rm -f locktest.kubeconfig   # laptop: in again
@@ -74,17 +85,23 @@ oc create job --from=cronjob/ldap-group-sync sync-1 -n demo-idm
 oc wait --for=condition=complete job/sync-1 -n demo-idm --timeout=90s
 oc logs job/sync-1 -n demo-idm                     # group/team-dev, group/team-ops
 oc get groups                                      # team-dev: dev1, dev2 - team-ops: ops1
-oc get group team-dev -o yaml                      # annotations: the LDAP entry it mirrors
+oc get group team-dev -o jsonpath='{.metadata.annotations.openshift\.io/ldap\.uid}{"\n"}'   # its DN in the directory
+oc get group team-dev -o yaml                      # annotations: directory URL, DN, last sync
 
 # ---------------------------------------------------------------- 4 - Access to a project, by team (admin, then dev1)
-# console: Project -> Project access -> Add access: Group team-dev, role Edit
-oc get rolebindings -n demo-admin -o wide          # team-dev: edit (made by the console)
+# console: Projects -> demo-admin -> Role bindings -> Create binding:
+#   name team-dev-edit, role edit, subject Group team-dev
+#   (the same as: oc create rolebinding team-dev-edit -n demo-admin --clusterrole=edit --group=team-dev)
+oc get rolebindings -n demo-admin -o wide          # team-dev-edit: group team-dev, edit
+cat team-ops-view.yaml                             # name, role, subject - the same four boxes
 oc create -f team-ops-view.yaml -n demo-admin      # the same for team-ops, as code: view
+oc get rolebindings -A -o wide | grep -w team-ops  # the team's side: what team-ops has, everywhere
 oc adm policy who-can patch deployments -n demo-admin   # users, groups, service accounts
 oc get projects                                    # dev1: demo-admin appears
 oc auth can-i patch deployments -n demo-admin      # yes - edit, through team-dev
 oc scale deployment/webapp --replicas=3 -n demo-admin
 oc auth can-i create rolebindings -n demo-admin    # no - edit can't give access away
+oc get rolebindings -n demo-admin                  # dev1: Forbidden - can't even see who has access
 
 # ---------------------------------------------------------------- 5 - A role of our own (admin, then ops1)
 oc create -f pod-restarter.yaml -n demo-admin      # ClusterRole pod-restarter + a RoleBinding for team-ops here
@@ -146,4 +163,4 @@ oc get rolebindings -n demo-admin -o wide
 oc get group team-ops -o yaml                      # in the group? when was it synced?
 oc auth can-i delete pods -n demo-admin --as=ops1 --as-group=team-ops   # admin: try it as someone else
 oc get events -n demo-admin --field-selector reason=FailedCreate   # SCC refusals
-oc logs -n openshift-authentication deploy/oauth-openshift --since=10m | grep -i ops1   # admin: a failed login
+oc logs -n openshift-authentication -l app=oauth-openshift --since=10m | grep -i ops1   # admin: a failed login

@@ -69,7 +69,7 @@ spec:
         - name: data
           persistentVolumeClaim: {claimName: directory-data}
         - name: admin
-          secret: {secretName: directory-admin}
+          secret: {secretName: directory-admin, defaultMode: 0440}
         - name: seed
           configMap: {name: directory-seed}
 ---

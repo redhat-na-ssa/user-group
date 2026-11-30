@@ -1,0 +1,34 @@
+# Part 4 (user3, dev): try to read prod's values from the dev project. A
+# second SecretStore pointing at prod/ - but it can only log in with dev's
+# role, and dev's policy doesn't cover prod/. Vault says 403: the
+# ExternalSecret shows SecretSyncedError, no Secret is created.
+#   oc create -f guestbook-peek-prod.yaml
+#   oc get externalsecret peek-prod      # SecretSyncedError
+#   oc delete -f guestbook-peek-prod.yaml
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: vault-prod
+spec:
+  provider:
+    vault:
+      server: "http://vault.demo-vault.svc:8200"
+      path: prod
+      version: v2
+      auth:
+        kubernetes:
+          mountPath: kubernetes
+          role: guestbook-dev
+          serviceAccountRef: {name: guestbook-vault}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: peek-prod
+spec:
+  refreshInterval: 1m
+  secretStoreRef: {kind: SecretStore, name: vault-prod}
+  target: {name: peek-prod}
+  data:
+    - secretKey: api-key
+      remoteRef: {key: guestbook/config, property: api-key}

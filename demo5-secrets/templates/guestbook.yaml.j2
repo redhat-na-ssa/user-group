@@ -1,0 +1,94 @@
+# The guestbook in {{ env.ns }}, as setup leaves it: "the old way". Its
+# database login is Secret guestbook-db (made by setup - by hand, in real
+# life), mounted as files. Secret guestbook-api doesn't exist yet: Part 1
+# creates it by hand, Part 4 from Vault. guestbook-tls: Part 7 (prod).
+# Settings that are not secret are in ConfigMap guestbook-config.
+# reset.yml puts this version back (replace).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: guestbook-config
+  labels: {app: guestbook, app.kubernetes.io/part-of: demo5-secrets}
+data:
+  APP_ENV: "{{ env.name }}"
+  APP_COLOR: "{{ env.color }}"
+  APP_TITLE: Guestbook
+  DB_HOST: "postgresql.{{ vault_ns }}.svc"
+  POSTGRESQL_DATABASE: "guestbook_{{ env.name }}"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: guestbook
+  labels:
+    app: guestbook
+    app.kubernetes.io/component: guestbook
+    app.kubernetes.io/instance: guestbook
+    app.kubernetes.io/name: guestbook
+    app.kubernetes.io/part-of: demo5-secrets
+    app.openshift.io/runtime: python
+  annotations:
+    app.openshift.io/vcs-uri: "{{ gitea_url }}/{{ gitea_org }}/{{ guestbook_repo }}.git"
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels: {app: guestbook}
+  template:
+    metadata:
+      labels: {app: guestbook, deployment: guestbook}
+    spec:
+      containers:
+        - name: guestbook
+          image: "{{ guestbook_image }}"
+          ports: [{containerPort: 8080, protocol: TCP}]
+          envFrom:
+            - configMapRef: {name: guestbook-config}
+          env:
+            # Read once, when the container starts (Part 5: needs a restart)
+            - name: API_KEY
+              valueFrom:
+                secretKeyRef: {name: guestbook-api, key: api-key, optional: true}
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          readinessProbe:
+            httpGet: {path: /readyz, port: 8080}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /healthz, port: 8080}
+            periodSeconds: 20
+          volumeMounts:
+            # Files are updated in the running pod when the Secret changes
+            # (about a minute): the app reads them on every request
+            - {name: db, mountPath: /var/run/secrets/db, readOnly: true}
+            - {name: api, mountPath: /var/run/secrets/api, readOnly: true}
+            - {name: tls, mountPath: /var/run/secrets/tls, readOnly: true}
+      volumes:
+        - name: db
+          secret: {secretName: guestbook-db}
+        - name: api
+          secret: {secretName: guestbook-api, optional: true}
+        - name: tls
+          secret: {secretName: guestbook-tls, optional: true}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: guestbook
+  labels: {app: guestbook, app.kubernetes.io/part-of: demo5-secrets}
+spec:
+  selector: {app: guestbook}
+  ports: [{name: 8080-tcp, port: 8080, targetPort: 8080}]
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: guestbook
+  labels: {app: guestbook, app.kubernetes.io/part-of: demo5-secrets}
+spec:
+  to: {kind: Service, name: guestbook}
+  port: {targetPort: 8080-tcp}
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect

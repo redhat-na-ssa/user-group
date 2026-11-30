@@ -1,0 +1,56 @@
+# The shared PostgreSQL in {{ vault_ns }}: one database per environment
+# (guestbook_dev, ...). Setup creates the roles and databases (psql in the
+# pod); the admin password is in Secret postgresql-admin.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgresql
+  labels: {app: postgresql, app.kubernetes.io/part-of: demo5-secrets}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgresql
+  labels:
+    app: postgresql
+    app.kubernetes.io/part-of: demo5-secrets
+    app.openshift.io/runtime: postgresql
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: postgresql}
+  template:
+    metadata:
+      labels: {app: postgresql}
+    spec:
+      containers:
+        - name: postgresql
+          image: registry.redhat.io/rhel9/postgresql-15:latest
+          ports: [{containerPort: 5432, protocol: TCP}]
+          env:
+            - name: POSTGRESQL_ADMIN_PASSWORD
+              valueFrom: {secretKeyRef: {name: postgresql-admin, key: password}}
+          resources:
+            requests: {cpu: 25m, memory: 128Mi}
+            limits: {memory: 512Mi}
+          readinessProbe:
+            exec: {command: [/usr/libexec/check-container]}
+            initialDelaySeconds: 5
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/pgsql/data}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: postgresql}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgresql
+  labels: {app: postgresql, app.kubernetes.io/part-of: demo5-secrets}
+spec:
+  selector: {app: postgresql}
+  ports: [{name: postgresql, port: 5432, targetPort: 5432}]

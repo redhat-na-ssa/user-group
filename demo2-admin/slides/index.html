@@ -931,7 +931,7 @@
       <ol>
         <li>Login page: <b>htpsswd</b> and <b>demo-directory</b></li>
         <li>dev1 logs in with the directory password</li>
-        <li>No projects - nobody gave dev1 anything</li>
+        <li>No projects of their own - nobody gave dev1 anything</li>
         <li>Admin: User Management → <b>Users</b> → dev1, its <b>Identity</b></li>
         <li>The provider is one entry in <code>oauth/cluster</code></li>
       </ol>
@@ -948,8 +948,10 @@
         </svg>
         <p class="cli-label">The same, as code</p>
 <pre><code class="language-bash">oc get oauth cluster -o yaml
-oc get users
-oc get identities
+oc get identities -o go-template='{{range .items -}}
+  {{if eq .providerName "demo-directory" -}}
+  {{.user.name}}  {{base64decode .providerUserName}}{{"\n"}}
+  {{- end}}{{end}}'          # each user's DN
 oc get projects            # as dev1: none
 oc auth can-i create projectrequests</code></pre>
       </div>
@@ -960,14 +962,33 @@ DRAFT - to be rehearsed. Private window 1 (dev1): open the console URL.
       provider - that's how the admin logs in) and demo-directory. "Every
       identity provider is a button. Your people would use the directory
       one - same password as everywhere else." Click demo-directory, log in
-      as dev1 / welcome1. Developer perspective: no projects, only the
-      offer to create one. "Nobody has given dev1 anything yet. That offer
-      is self-provisioning: any logged-in user may create projects - we'll
-      come back to that."
+      as dev1 / welcome1. Developer perspective: one project only,
+      openshift-virtualization-os-images, and the offer to create one.
+      "Nobody has given dev1 anything yet. That one project is OpenShift
+      Virtualization's golden images - the shared VM boot sources - which
+      every logged-in user may read and clone: a RoleBinding to
+      system:authenticated. The project list is simply 'namespaces you may
+      read' - RBAC again. The offer to create a project is
+      self-provisioning: any logged-in user may create projects - we'll
+      come back to that." (On a cluster without OpenShift Virtualization
+      the list is empty.)
       Admin window (Administrator perspective): User Management → Users →
-      dev1. Identities: demo-directory:uid=dev1,cn=users,cn=accounts,dc=demo,dc=example.
-      "OpenShift created the user at the first login and remembers which
-      provider vouched for it. There's no password here."
+      dev1. Full name "Dana Developer" (from the directory's cn). Identities:
+      demo-directory:dWlkPWRl... - the provider name, then the directory
+      entry's DN, base64-encoded (it decodes to
+      uid=dev1,cn=users,cn=accounts,dc=demo,dc=example). "OpenShift created
+      the user at the first login and remembers which provider and which
+      directory entry vouched for it. There's no password here."
+      Terminal (admin), the same link from the CLI (cheat 1): oc get user
+      dev1 -o jsonpath='{.identities[0]}' - demo-directory:dWlk...; then oc
+      get identities -o go-template=... base64decode (cheat 1) - dev1
+      uid=dev1,cn=users,cn=accounts,dc=demo,dc=example. "It isn't stored as
+      plain text, so it takes a bit of template magic - but it's not a random
+      ID, and not a secret either: it's the directory entry's address, base64
+      so that the commas and equals signs fit in an object name." Then look that entry up in the directory
+      (dir_admin ldapsearch -b uid=dev1,... cn mail): cn Dana Developer - the
+      full name the console showed. User, Identity, directory entry: one
+      chain.
       Terminal (admin): oc get oauth cluster -o jsonpath=... (cheat 1) -
       two providers; cat demo-directory-idp.yaml - an LDAP URL, which
       attribute is the user name, and the account OpenShift binds as:
@@ -981,17 +1002,20 @@ DRAFT - to be rehearsed. Private window 1 (dev1): open the console URL.
   </section>
   <section class="backup">
     <span class="backup-tag">Backup</span><h3>Logging in through the directory</h3>
-    <div class="shot-pair">
+    <!-- columns at the images' aspect ratios (1014x456, 866x732): same height -->
+    <div class="shot-pair" style="--a: 2.22fr; --b: 1.18fr">
       <figure><div class="shot" data-src="images/demo2-login-page.webp" data-caption="The console login page with two identity providers: htpsswd and demo-directory"></div><figcaption>1 · One button per identity provider</figcaption></figure>
-      <figure><div class="shot" data-src="images/demo2-login-user-identity.webp" data-caption="User Management, Users, dev1: the identity demo-directory:uid=dev1,cn=users,cn=accounts,dc=demo,dc=example"></div><figcaption>2 · User dev1, created at the first login, and its identity</figcaption></figure>
+      <figure><div class="shot" data-src="images/demo2-login-user-identity.webp" data-caption="User Management, Users, dev1: full name Dana Developer, identity demo-directory: followed by the directory entry's DN, base64-encoded"></div><figcaption>2 · User dev1, made at the first login: the name from the directory, and its identity</figcaption></figure>
     </div>
     <aside class="notes">
       Left: the OpenShift login page once a second identity provider is
       configured - one button per provider. The lab's own users (htpasswd)
       use the first; people from the directory use demo-directory. Right:
-      the User object OpenShift created when dev1 first logged in, with the
-      identity that links it to the directory entry. No password is stored
-      in OpenShift.
+      the User object OpenShift created when dev1 first logged in. The full
+      name comes from the directory; the identity is the provider's name
+      followed by the directory entry's DN, base64-encoded (here
+      uid=dev1,cn=users,cn=accounts,dc=demo,dc=example). No password is
+      stored in OpenShift.
     </aside>
   </section>
 </section>
@@ -1022,7 +1046,9 @@ DRAFT - to be rehearsed. Private window 1 (dev1): open the console URL.
         </svg>
         <p class="cli-label">The same, as code</p>
 <pre><code class="language-bash">oc login $API -u ops1 -p wrong-password   # x3
-oc login $API -u ops1 -p welcome1         # refused
+oc login $API -u ops1 -p welcome1         # error 500
+oc logs -n openshift-authentication \
+  -l app=oauth-openshift | grep ops1      # why
 dir_admin ldapmodify &lt; unlock-ops1.ldif
 oc login $API -u ops1 -p welcome1         # in</code></pre>
       </div>
@@ -1037,11 +1063,16 @@ DRAFT - to be rehearsed. "With an external directory, its rules are your
       this is ipa pwpolicy-mod: max failures, failure interval, lockout
       time - per group if you like."
       Private window ops1: login page → demo-directory → ops1 with a wrong
-      password three times ("Invalid login or password"), then the right
-      one: still refused. (Or the CLI lines from cheat 2, in a throwaway
-      kubeconfig - they don't disturb ops1's terminal session.) "OpenShift
-      can't tell a locked account from a wrong password - the directory
-      said no, and that's all it needs to know."
+      password three times, then the right one: still refused (check the
+      console's exact message in rehearsal). Or the CLI lines from cheat 2,
+      in a throwaway kubeconfig - they don't disturb ops1's terminal
+      session: the right password gets "Error from server (InternalError):
+      ... unexpected response: 500". "Not a very friendly message - so where
+      do we look?" oc logs -n openshift-authentication -l app=oauth-openshift
+      | grep ops1: 'Error authenticating login "ops1" with provider
+      "demo-directory": LDAP Result Code 19 "Constraint Violation": Exceed
+      password retry limit'. "The directory said no, and why - OpenShift
+      just passes it on."
       Admin, as the directory admin: dir_admin ldapsearch ... (uid=ops1)
       passwordRetryCount accountUnlockTime - locked until ten minutes from
       now. dir_admin ldapmodify &lt; unlock-ops1.ldif - in IdM, the Unlock
@@ -1081,6 +1112,7 @@ DRAFT - to be rehearsed. "With an external directory, its rules are your
         <li>User Management → <b>Groups</b>: none yet</li>
         <li>The sync job: which directory, which groups</li>
         <li>Run it: <b>team-dev</b> (dev1, dev2), <b>team-ops</b> (ops1)</li>
+        <li>Each group points at its directory <b>DN</b></li>
         <li>dev2 is listed - without ever having logged in</li>
         <li>In production: every 15 minutes, as a CronJob</li>
       </ol>
@@ -1116,8 +1148,11 @@ DRAFT - to be rehearsed. Admin window: User Management → Groups - empty.
       group/team-ops. Back to User Management → Groups: team-dev with dev1
       and dev2, team-ops with ops1. "dev2 has never logged in - the group
       lists names, not accounts. The day dev2 logs in, the access is
-      already there." oc get group team-dev -o yaml: the annotations say
-      which directory entry it mirrors and when it was last synced.
+      already there." Groups → team-dev → annotations (or oc get group
+      team-dev -o jsonpath=... ldap.uid, cheat 3): openshift.io/ldap.uid is
+      cn=team-dev,cn=groups,cn=accounts,dc=demo,dc=example - in plain text
+      this time - with the directory URL and the time of the last sync.
+      "The group is a copy, and it says exactly what it's a copy of."
       "The job runs as its own service account, allowed to manage Groups
       and nothing else - we'll come back to service accounts."
       Press DOWN for the backup screenshots.
@@ -1147,11 +1182,12 @@ DRAFT - to be rehearsed. Admin window: User Management → Groups - empty.
     <p class="subheading">Grant the team once - every member, today and later, has it</p>
     <div class="steps">
       <ol>
-        <li>Project → <b>Project access</b> → Add access</li>
-        <li><b>Group</b> team-dev, role <b>Edit</b> - in the console</li>
-        <li>team-ops, role <b>View</b> - as code</li>
-        <li>dev1 refreshes: <b>demo-admin</b> appears</li>
-        <li>dev1 scales the app - but can't give access away</li>
+        <li>Project demo-admin → <b>Role bindings</b> → Create binding</li>
+        <li><b>Group</b> team-dev, role <b>edit</b> - in the console</li>
+        <li>From the team's side: Groups → team-ops → <b>Role bindings</b></li>
+        <li>team-ops, role <b>view</b> - as code</li>
+        <li>dev1 refreshes: <b>demo-admin</b> appears, the app can be scaled</li>
+        <li>... but dev1 can't give access away</li>
       </ol>
       <div>
         <svg class="mini diagram" viewBox="0 0 640 260" aria-label="Groups bound to roles in project demo-admin">
@@ -1165,45 +1201,62 @@ DRAFT - to be rehearsed. Admin window: User Management → Groups - empty.
           <use href="#i-pod" x="530" y="80" width="80" height="80"/>
         </svg>
         <p class="cli-label">The same, as code</p>
-<pre><code class="language-bash">oc create -f team-ops-view.yaml -n demo-admin
-oc get rolebindings -n demo-admin -o wide
-oc adm policy who-can patch deployments \
-  -n demo-admin</code></pre>
+<pre><code class="language-bash">oc create rolebinding team-dev-edit -n demo-admin \
+  --clusterrole=edit --group=team-dev
+oc create -f team-ops-view.yaml -n demo-admin
+oc get rolebindings -n demo-admin -o wide</code></pre>
       </div>
     </div>
     <aside class="notes">
-DRAFT - to be rehearsed. Admin window, Developer perspective, project
-      demo-admin → Project (left nav) → Project access tab. Only the admin
-      is listed. Add access: subject type Group, name team-dev, role Edit
-      → Save. "That's the edit ClusterRole, bound in this one project, to a
-      group."
-      Then as code (terminal, admin): cat team-ops-view.yaml - a
-      RoleBinding: role view, subject Group team-ops. oc create -f
-      team-ops-view.yaml -n demo-admin. Refresh Project access: both rows.
-      oc get rolebindings -n demo-admin -o wide - the console's binding has
-      a generated name, ours a readable one. oc adm policy who-can patch
-      deployments -n demo-admin: the admin, group team-dev, and some service
-      accounts. "Who can change this app? One command answers it."
+DRAFT - to be rehearsed. Admin window,
+      Administrator perspective: Home → Projects → demo-admin → Role
+      bindings tab. Only the admin and a few system service accounts are
+      listed. Create binding: binding type Namespace role binding, name
+      team-dev-edit, namespace demo-admin, role edit, subject Group,
+      name team-dev → Create. "Four boxes: a name, where, what, who. That
+      is all a RoleBinding is - and it's exactly what you'll see in the YAML
+      and on the command line." (The Developer perspective has a friendlier
+      Project access form; it writes the same RoleBinding but hides the
+      name and the role reference. We use the form that shows the real
+      object - and the Developer perspective is off by default on new
+      clusters.)
+      Access can be looked at from either side. From the project: who has
+      access here (this tab). From the team: User Management → Groups →
+      team-ops → Role bindings tab - what does this team have, in every
+      project? Empty so far.
+      Now as code (terminal, admin): cat team-ops-view.yaml - the same four
+      things: name, role view, subject Group team-ops (the namespace comes
+      from -n). oc create -f team-ops-view.yaml -n demo-admin. Refresh the
+      group's Role bindings tab: view in demo-admin. oc get rolebindings -n
+      demo-admin -o wide - team-dev-edit (from the console) and
+      team-ops-view (from the file) look the same: nobody can tell which
+      tool made them. The console form is the oc create rolebinding command
+      with boxes. oc adm policy who-can patch deployments -n demo-admin: the
+      admin, group team-dev, and some service accounts. "Who can change
+      this app? One command answers it."
       Private window dev1: refresh - project demo-admin appears, Topology
-      shows webapp. Scale it to 3 (side panel, up arrow) - works. Project
-      access tab: not there for dev1 - edit can't grant access. Terminal
-      (dev1): oc auth can-i patch deployments -n demo-admin (yes); oc scale
-      ...; oc auth can-i create rolebindings -n demo-admin (no).
+      shows webapp. Scale it to 3 (side panel, up arrow) - works. Role
+      bindings: dev1 can't even list them - edit includes no rights on
+      RoleBindings, so dev1 can neither see nor change who has access.
+      Terminal (dev1): oc auth can-i patch deployments -n demo-admin (yes);
+      oc scale ...; oc auth can-i create rolebindings -n demo-admin (no).
       Press DOWN for the backup screenshots.
     </aside>
   </section>
   <section class="backup">
-    <span class="backup-tag">Backup</span><h3>Project access for two teams</h3>
+    <span class="backup-tag">Backup</span><h3>Role bindings for two teams</h3>
     <div class="shot-pair">
-      <figure><div class="shot" data-src="images/demo2-project-access.webp" data-caption="Project access of demo-admin: the admin, group team-dev with Edit, group team-ops with View"></div><figcaption>1 · Project access: the admin, two groups</figcaption></figure>
+      <figure><div class="shot" data-src="images/demo2-project-rolebindings.webp" data-caption="Role bindings of project demo-admin: team-dev-edit (group team-dev, edit) and team-ops-view (group team-ops, view)"></div><figcaption>1 · Who has access to the project: two groups</figcaption></figure>
       <figure><div class="shot" data-src="images/demo2-project-dev1.webp" data-caption="dev1's console: project demo-admin in Topology, webapp scaled to 3"></div><figcaption>2 · dev1 now sees the project - and can change the app</figcaption></figure>
     </div>
     <aside class="notes">
-      Left: the Project access tab of demo-admin. The team-dev group has the
-      Edit role (added in the console), team-ops has View (added from a YAML
-      file). No individual user is listed. Right: dev1's console after a
-      refresh - the project and its app appear, and dev1 can scale it,
-      because they are in team-dev.
+      Left: the Role bindings tab of project demo-admin. team-dev-edit gives
+      the team-dev group the edit role (created with the console's Create
+      binding form), team-ops-view gives team-ops the view role (created
+      from a YAML file). No individual user is listed. The same list is
+      what oc get rolebindings -n demo-admin -o wide prints. Right: dev1's
+      console after a refresh - the project and its app appear, and dev1
+      can scale it, because they are in team-dev.
     </aside>
   </section>
 </section>

@@ -1,0 +1,31 @@
+# The starting values in Vault: guestbook/config in each environment's KV
+# store. kv_force=false (setup): only where missing; true (reset): put the
+# starting values back (a new version - KV v2 keeps the old ones).
+- name: Vault KV - current values
+  ansible.builtin.uri:
+    url: "{{ vault_url }}/v1/{{ item.name }}/data/guestbook/config"
+    headers: {X-Vault-Token: "{{ vault_token }}"}
+    validate_certs: false
+    status_code: [200, 404]
+  loop: "{{ environments }}"
+  loop_control:
+    label: "{{ item.name }}/guestbook/config"
+  register: kv_now
+  no_log: true
+
+- name: Vault KV - starting values
+  ansible.builtin.uri:
+    url: "{{ vault_url }}/v1/{{ item.item.name }}/data/guestbook/config"
+    method: POST
+    headers: {X-Vault-Token: "{{ vault_token }}"}
+    body_format: json
+    body:
+      data:
+        api-key: "{{ item.item.name }}-api-key-1001"
+        partner: "{{ 'sandbox.partner.example' if item.item.name != 'prod' else 'api.partner.example' }}"
+    validate_certs: false
+  loop: "{{ kv_now.results }}"
+  loop_control:
+    label: "{{ item.item.name }}/guestbook/config"
+  when: kv_force | default(false) or item.status == 404
+  no_log: true

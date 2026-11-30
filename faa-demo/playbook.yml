@@ -69,6 +69,17 @@
           - manifests/logbook-data-restored-pvc.yaml
           - manifests/demo-storage-backup.yaml
           - manifests/demo-storage-restore.yaml
+      - name: demo5-secrets
+        title: External Secret Management
+        files:
+          - manifests/old-way-secret.yaml
+          - manifests/vault-guestbook-access.yaml
+          - manifests/guestbook-secretstores.yaml
+          - manifests/guestbook-api-externalsecret.yaml
+          - manifests/guestbook-peek-prod.yaml
+          - manifests/guestbook-db-dynamic.yaml
+          - manifests/guestbook-tls.yaml
+          - manifests/guestbook-route-tls.patch.yaml
       - name: demo6-networking
         title: OpenShift Networking
         files:

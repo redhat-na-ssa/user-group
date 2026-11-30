@@ -1,0 +1,35 @@
+# Helm values for HashiCorp's Vault chart (setup.yml). One small server,
+# its web UI behind a Route - nothing cluster-wide except the one
+# ClusterRoleBinding Vault needs to check service account tokens (Helm
+# removes it on uninstall).
+global:
+  openshift: true
+injector:
+  enabled: false          # no cluster-wide admission webhook: External Secrets delivers the secrets
+csi:
+  enabled: false          # no DaemonSet on every node
+ui:
+  enabled: true
+server:
+  standalone:
+    enabled: true         # file storage on a PVC, plain HTTP inside the cluster; the Route adds TLS
+  ha:
+    enabled: false
+  authDelegator:
+    enabled: true         # ClusterRoleBinding to system:auth-delegator - Vault's Kubernetes login needs it
+  dataStorage:
+    enabled: true
+    size: 1Gi
+  auditStorage:
+    enabled: false
+  resources:              # the lab cluster's CPU requests are nearly full: keep them small
+    requests: {cpu: 25m, memory: 128Mi}
+    limits: {memory: 256Mi}
+  route:
+    enabled: true
+    host: "vault-{{ vault_ns }}.{{ ocp_apps_domain }}"
+    tls:
+      termination: edge
+      insecureEdgeTerminationPolicy: Redirect
+  extraLabels:
+    app.kubernetes.io/part-of: demo5-secrets

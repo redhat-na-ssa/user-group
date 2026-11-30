@@ -1,0 +1,106 @@
+# Part 6 (admin): database logins from Vault - a new PostgreSQL user every
+# 2 minutes, each dropped by Vault when its lease ends (dev 1h, test 30m,
+# prod 10m). Per environment: a generator (asks Vault's database engine for
+# a login) and an ExternalSecret that MERGES the login into the existing
+# Secret guestbook-db - the one setup made by hand. The Deployment doesn't
+# change and nothing restarts: the app reads the mounted files on every
+# request. Watch "Database user" on the page.
+#   oc create -f guestbook-db-dynamic.yaml
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: VaultDynamicSecret
+metadata:
+  name: guestbook-db
+  namespace: demo-secrets-dev
+spec:
+  path: database/creds/guestbook-dev
+  method: GET
+  provider:
+    server: "http://vault.demo-vault.svc:8200"
+    auth:
+      kubernetes:
+        mountPath: kubernetes
+        role: guestbook-dev
+        serviceAccountRef: {name: guestbook-vault}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: guestbook-db
+  namespace: demo-secrets-dev
+spec:
+  refreshInterval: 2m
+  target:
+    name: guestbook-db
+    creationPolicy: Merge
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: VaultDynamicSecret
+          name: guestbook-db
+---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: VaultDynamicSecret
+metadata:
+  name: guestbook-db
+  namespace: demo-secrets-test
+spec:
+  path: database/creds/guestbook-test
+  method: GET
+  provider:
+    server: "http://vault.demo-vault.svc:8200"
+    auth:
+      kubernetes:
+        mountPath: kubernetes
+        role: guestbook-test
+        serviceAccountRef: {name: guestbook-vault}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: guestbook-db
+  namespace: demo-secrets-test
+spec:
+  refreshInterval: 2m
+  target:
+    name: guestbook-db
+    creationPolicy: Merge
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: VaultDynamicSecret
+          name: guestbook-db
+---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: VaultDynamicSecret
+metadata:
+  name: guestbook-db
+  namespace: demo-secrets-prod
+spec:
+  path: database/creds/guestbook-prod
+  method: GET
+  provider:
+    server: "http://vault.demo-vault.svc:8200"
+    auth:
+      kubernetes:
+        mountPath: kubernetes
+        role: guestbook-prod
+        serviceAccountRef: {name: guestbook-vault}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: guestbook-db
+  namespace: demo-secrets-prod
+spec:
+  refreshInterval: 2m
+  target:
+    name: guestbook-db
+    creationPolicy: Merge
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: VaultDynamicSecret
+          name: guestbook-db

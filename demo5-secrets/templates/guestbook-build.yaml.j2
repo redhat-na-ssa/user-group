@@ -1,0 +1,53 @@
+# Setup only: the demo 5 guestbook image, built from ocpdemo/{{ guestbook_repo }} in Gitea with the
+# same s2i-python task the console's Import from Git uses. No deploy step -
+# demo 5 is about secrets, not building; the Deployments use the image setup
+# reads from this ImageStream. Built in {{ vault_ns }}, pulled by the environments.
+apiVersion: image.openshift.io/v1
+kind: ImageStream
+metadata:
+  name: {{ guestbook_repo }}
+  labels:
+    app: {{ guestbook_repo }}
+    app.kubernetes.io/part-of: demo5-secrets
+---
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: {{ guestbook_repo }}-build
+  labels:
+    app.kubernetes.io/part-of: demo5-secrets
+spec:
+  params:
+    - {name: GIT_REPO, type: string, default: "{{ gitea_url }}/{{ gitea_org }}/{{ guestbook_repo }}.git"}
+    - {name: GIT_REVISION, type: string, default: main}
+    - {name: IMAGE_NAME, type: string, default: "image-registry.openshift-image-registry.svc:5000/{{ vault_ns }}/{{ guestbook_repo }}:latest"}
+  workspaces:
+    - name: workspace
+  tasks:
+    - name: fetch-repository
+      taskRef:
+        resolver: cluster
+        params:
+          - {name: kind, value: task}
+          - {name: name, value: git-clone}
+          - {name: namespace, value: openshift-pipelines}
+      params:
+        - {name: URL, value: $(params.GIT_REPO)}
+        - {name: REVISION, value: $(params.GIT_REVISION)}
+        - {name: DELETE_EXISTING, value: "true"}
+      workspaces:
+        - {name: output, workspace: workspace}
+    - name: build
+      runAfter: [fetch-repository]
+      taskRef:
+        resolver: cluster
+        params:
+          - {name: kind, value: task}
+          - {name: name, value: s2i-python}
+          - {name: namespace, value: openshift-pipelines}
+      params:
+        - {name: IMAGE, value: $(params.IMAGE_NAME)}
+        - {name: TLS_VERIFY, value: "false"}
+        - {name: VERSION, value: 3.12-ubi9}
+      workspaces:
+        - {name: source, workspace: workspace}

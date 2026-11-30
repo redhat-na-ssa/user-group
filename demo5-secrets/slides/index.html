@@ -1,0 +1,1291 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>External Secret Management on OpenShift</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="images/redhat-hat.svg">
+  <link rel="stylesheet" href="../reveal/reset.css">
+  <link rel="stylesheet" href="../reveal/reveal.css">
+  <link rel="stylesheet" href="../reveal/plugin/highlight/monokai.css">
+  <link rel="stylesheet" href="../fonts/fonts.css">
+  <link rel="stylesheet" href="../common/theme.css">
+</head>
+<!-- deck title shows in every slide's footer -->
+<body data-deck-title="External Secret Management · Red Hat User Group for FAA">
+<div class="reveal"><div class="slides">
+
+<!-- SCAFFOLD (2026-11-30): the concept slides are complete; the demo parts
+     are a first draft, not yet run on the cluster. See DEMO-SCRIPT.md,
+     "Still to do". -->
+
+<!-- ================================================================ TITLE -->
+<section class="no-chrome title-slide" data-state="no-chrome">
+  <div class="logos">
+    <img src="images/redhat-logo.svg" alt="Red Hat">
+    <img class="faa" src="images/faa-seal.svg" alt="FAA" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'muted small',textContent:'[FAA logo]'}))">
+  </div>
+  <h1>External Secret Management</h1>
+  <p class="sub">Passwords, keys and certificates for OpenShift applications · Red Hat User Group for FAA</p>
+  <p class="meta">Date to be set</p>
+  <aside class="notes">
+    Put this up while people join. Once you start: welcome everyone, thank
+    them for their time, and say what the next half hour looks like - a few
+    slides, then a live demo in the web console and the Vault UI.
+
+    Today is about secrets: the database passwords, API keys and
+    certificates every application needs. Where they should live, who gets
+    to see them, how the same application gets different ones in dev, test
+    and prod - and what happens when one is changed, on purpose or because
+    it leaked. Most of you already run a secret manager, or are about to;
+    we use HashiCorp Vault as the example, but the OpenShift side works the
+    same with CyberArk, AWS Secrets Manager or Azure Key Vault.
+
+    Questions are welcome at any time; anything we can't answer on the spot
+    gets written down and answered afterwards. The deck stays online - link
+    and QR code on the last slide.
+  </aside>
+</section>
+
+<!-- ================================================================ WHO WE ARE (TEAM)
+     From branding/"Who We Are - Red Hat Customer Success.odp" -->
+<section class="services">
+  <p class="kicker">Who we are - Red Hat Customer Success</p>
+  <h2>Enable FAA to get more value out of Red Hat technologies</h2>
+  <div class="cards">
+    <div class="card">
+      <svg viewBox="0 0 100 100"><use href="#i-checklist" class="white"/></svg>
+      <h3>Best Practices &amp; Enablement</h3>
+      <p>Operational best practices to build team knowledge and <span class="nowrap">self-sufficiency</span></p>
+    </div>
+    <div class="card">
+      <svg viewBox="0 0 100 100"><use href="#i-sitemap" class="white"/></svg>
+      <h3>Architecture Review</h3>
+      <p>Validate system design prior to deployment</p>
+    </div>
+    <div class="card">
+      <svg viewBox="0 0 100 100"><use href="#i-headset" class="white"/></svg>
+      <h3>Remote Advisory-Only Support</h3>
+      <p>Screen-sharing consultation and recommendations without <span class="nowrap">hands-on-keyboard</span> activity</p>
+    </div>
+  </div>
+  <aside class="notes">
+    What Red Hat Customer Success does for FAA, in three parts. Best
+    practices and enablement - sessions like this one, aimed at building the
+    team's own knowledge. Architecture reviews - bring us a design before it
+    goes into production and we'll validate it with you; how applications
+    get their secrets - which manager, which pattern, who may change what
+    in each environment - is a good example. Remote advisory support - we join a screen share, look at
+    the problem with you and recommend what to do, with your hands on the
+    keyboard.
+
+    Keep this short if the audience has seen it in earlier sessions.
+  </aside>
+</section>
+
+<!-- ================================================================ WHAT TO EXPECT
+     From branding/"FAA OpenShift User Group.odp" (light layout, redone dark) -->
+<section class="services">
+  <h2>What to expect - OpenShift User Group</h2>
+  <p class="lead">Fostering collaboration, sharing best practices, and maximizing platform value across engineering and operations</p>
+  <p class="bar"><svg viewBox="0 0 100 100"><use href="#i-clock"/></svg><b>60-minute monthly session</b><span class="sep">|</span><span>Facilitated by Red Hat Customer Success</span></p>
+  <div class="cards">
+    <div class="card">
+      <h3>Product Updates</h3>
+      <p>Roadmap and upcoming features</p>
+    </div>
+    <div class="card">
+      <h3>Operations Best Practices</h3>
+      <p>Practical, tailored best practices. <strong>Suggestions on topics welcome.</strong></p>
+    </div>
+    <div class="card">
+      <h3>Ask the Experts</h3>
+      <p>Q&amp;A, whiteboarding and high-level debugging</p>
+    </div>
+  </div>
+  <aside class="notes">
+    The usual reminder of the format: a few minutes of product news, the
+    main topic as a live demo, then time for your questions and problems.
+
+    Today's topic is secrets: passwords, keys and certificates, and how a
+    secret manager you already run - or plan to - fits with OpenShift.
+  </aside>
+</section>
+
+
+<!-- ================================================================ AGENDA
+     The wrap-up slide ("What we just did") says the same in OpenShift terms. -->
+<section>
+  <h2>What we will cover today</h2>
+  <p class="subheading">Passwords, keys and certificates - kept in one safe place</p>
+  <ul>
+    <li>What counts as a secret - and what doesn't</li>
+    <li>How it's often done today, and why that hurts</li>
+    <li>One safe place for secrets, that OpenShift asks</li>
+    <li>The same application, different secrets in dev, test and prod</li>
+    <li>Changing a password - and the application noticing</li>
+    <li>Passwords that expire on their own</li>
+    <li>Certificates that renew themselves</li>
+  </ul>
+  <aside class="notes">
+    The plan, in plain words. First, what is a secret at all - and what is
+    just a setting that doesn't need protecting. Then the way many teams
+    handle secrets today: typed into the cluster by hand, or worse, stored
+    in a Git repository - and what goes wrong with that.
+
+    Then the better way: one safe place - a secret manager - that holds the
+    values, and OpenShift asks it. We'll run the same application three
+    times, as dev, test and prod, and each gets its own values without a
+    single change to the application's files. Then we change a password and
+    watch the application pick it up - with and without a restart. Then
+    passwords nobody ever types, which expire by themselves, and finally
+    certificates that renew themselves.
+
+    The wrap-up slide lists the same points in OpenShift terms.
+  </aside>
+</section>
+
+<!-- ================================================================ CONCEPTS 1: SECRET OR CONFIGMAP
+     Overview; the details are vertical slides (DOWN), optional -->
+<section>
+<section>
+  <h2>Secret or ConfigMap?</h2>
+  <p class="subheading">If a leak means you must change it, it's a secret</p>
+  <svg class="diagram" viewBox="0 0 1600 600" style="max-width:1600px" aria-label="Two kinds of settings: a ConfigMap holds settings that may be seen (log level, URLs, colours); a Secret holds values that must be changed if they leak (passwords, API keys, private keys, tokens). Both reach the pod as environment variables or files.">
+    <!-- ConfigMap -->
+    <rect class="dg-box grey" x="20" y="20" width="560" height="400" rx="16"/>
+    <use href="#i-doc" class="grey" x="50" y="50" width="110" height="110"/>
+    <text class="dg-title left" x="180" y="100">ConfigMap</text>
+    <text class="dg-small left" x="180" y="135">may be seen - not protected</text>
+    <text class="dg-mono" x="300" y="215">LOG_LEVEL=info</text>
+    <text class="dg-mono" x="300" y="255">DB_HOST=postgresql</text>
+    <text class="dg-mono" x="300" y="295">PARTNER_URL=https://...</text>
+    <text class="dg-mono" x="300" y="335">APP_COLOR=#3e8635</text>
+    <text class="dg-small" x="300" y="390">readable by the view role</text>
+    <!-- Secret -->
+    <rect class="dg-box" x="1020" y="20" width="560" height="400" rx="16"/>
+    <use href="#i-key" x="1050" y="50" width="110" height="110"/>
+    <text class="dg-title left" x="1180" y="100">Secret</text>
+    <text class="dg-small left" x="1180" y="135">leaked? change it</text>
+    <text class="dg-mono" x="1300" y="215">database password</text>
+    <text class="dg-mono" x="1300" y="255">API key, token</text>
+    <text class="dg-mono" x="1300" y="295">TLS private key</text>
+    <text class="dg-mono" x="1300" y="335">pull secret, SSH key</text>
+    <text class="dg-small" x="1300" y="390">not readable by view - but see DOWN</text>
+    <!-- the pod -->
+    <path class="dg-line grey" d="M585,220 H700" marker-end="url(#dg-arrow-grey)"/>
+    <path class="dg-line" d="M1015,220 H900" marker-end="url(#dg-arrow)"/>
+    <use href="#i-pod" x="730" y="150" width="140" height="140"/>
+    <text class="dg-small" x="800" y="320">the pod: same way in -</text>
+    <text class="dg-small" x="800" y="348">env vars or files</text>
+    <rect class="dg-panel" x="20" y="470" width="1560" height="100" rx="12"/>
+    <text class="dg-small" x="800" y="512">Same shape - key/value pairs - but different rules: who may read them, how they're stored, where they may be copied.</text>
+    <text class="dg-small" x="800" y="545">Not sure? Make it a Secret. A URL with a password in it is a Secret.</text>
+  </svg>
+  <aside class="notes">
+    OpenShift - Kubernetes - has two objects for an application's settings.
+    A ConfigMap is for settings anyone may see: log levels, feature flags,
+    the database's host name, a URL, the banner colour in today's demo. A
+    Secret is for values where a leak means you have to change them: a
+    database password, an API key, a token, the private key of a
+    certificate, the credentials for a registry.
+
+    To the application they look the same: key/value pairs that arrive as
+    environment variables or as files. What differs is the rules around
+    them. The built-in view role can read ConfigMaps but not Secrets;
+    Secrets can be encrypted on disk; and tools treat them carefully -
+    the console hides their values until you click Reveal. The simple test
+    for the audience: if this value showed up in a public chat channel,
+    would you have to change it? Then it's a secret. And a URL that has a
+    password in it is a secret, not a setting.
+
+    Press DOWN for what a Secret does and doesn't protect - otherwise RIGHT.
+  </aside>
+</section>
+
+<!-- base64 -->
+<section>
+  <div class="term">
+    <div>
+      <h2>Base64 is not encryption</h2>
+      <p class="def">A Secret's values are stored base64-encoded - so binary files fit. Anyone who sees the YAML can decode it in one command.</p>
+      <p class="where">In the demo: <b>Part 1</b></p>
+    </div>
+    <svg class="diagram" viewBox="0 0 800 560" aria-label="A Secret's YAML with a base64 value, and the one command that decodes it">
+      <rect class="dg-panel" x="20" y="20" width="760" height="230" rx="12"/>
+      <text class="dg-label left" x="44" y="58">SECRET - AS STORED</text>
+      <text class="dg-mono" x="400" y="110">kind: Secret</text>
+      <text class="dg-mono" x="400" y="150">data:</text>
+      <text class="dg-mono" x="400" y="190">  api-key: ZGV2LWFwaS1rZXktMDAwMQ==</text>
+      <path class="dg-line" d="M400,260 V330" marker-end="url(#dg-arrow)"/>
+      <text class="dg-small left" x="420" y="300">base64 -d</text>
+      <rect class="dg-box" x="20" y="340" width="760" height="120" rx="12"/>
+      <text class="dg-mono" x="400" y="410">dev-api-key-0001</text>
+      <text class="dg-small" x="400" y="510">The protection is who may read the object - not its format</text>
+    </svg>
+  </div>
+  <aside class="notes">
+    The most common misunderstanding. A Secret's values look scrambled, but
+    base64 is an encoding - it exists so that binary data like a keystore
+    or a certificate fits into YAML. It's not encryption: one command
+    decodes it, no key needed. So a Secret's YAML in a Git repository, a
+    ticket attachment or a chat message is the password in the clear.
+
+    What actually protects a Secret is access control - who may read the
+    object through the API - and, if switched on, encryption of the
+    cluster's database on disk. Next slide.
+  </aside>
+</section>
+
+<!-- who can read -->
+<section>
+  <div class="term">
+    <div>
+      <h2>Who can read a Secret</h2>
+      <p class="def">Not the view role. But edit and admin can - and so can anyone who may start a pod in the project: the pod can mount it.</p>
+      <p class="where">In the demo: <b>Part 1</b> (user2: view)</p>
+    </div>
+    <svg class="diagram" viewBox="0 0 800 560" aria-label="Roles and what they can read: view reads ConfigMaps only; edit and admin read Secrets; a pod reads the Secrets of its project">
+      <text class="dg-label" x="420" y="50">CONFIGMAP</text>
+      <text class="dg-label" x="640" y="50">SECRET</text>
+      <rect class="dg-panel" x="20" y="80" width="760" height="90" rx="10"/>
+      <use href="#i-user" class="grey" x="40" y="90" width="70" height="70"/>
+      <text class="dg-title left" x="130" y="135">view</text>
+      <text class="dg-title" x="420" y="138">yes</text>
+      <text class="dg-title dg-red" x="640" y="138">no</text>
+      <rect class="dg-panel" x="20" y="190" width="760" height="90" rx="10"/>
+      <use href="#i-user" x="40" y="200" width="70" height="70"/>
+      <text class="dg-title left" x="130" y="245">edit, admin</text>
+      <text class="dg-title" x="420" y="248">yes</text>
+      <text class="dg-title" x="640" y="248">yes</text>
+      <rect class="dg-panel" x="20" y="300" width="760" height="90" rx="10"/>
+      <use href="#i-pod" x="40" y="310" width="70" height="70"/>
+      <text class="dg-title left" x="130" y="355">a pod</text>
+      <text class="dg-title" x="420" y="358">yes</text>
+      <text class="dg-title" x="640" y="358">yes</text>
+      <text class="dg-small" x="400" y="450">May create pods in a project = may read its Secrets.</text>
+      <text class="dg-small" x="400" y="485">A project is the boundary - keep prod's secrets in prod.</text>
+    </svg>
+  </div>
+  <aside class="notes">
+    Out of the box: the view role - read-only users, auditors - can see a
+    project's ConfigMaps but not its Secrets. Edit and admin can read
+    Secrets. That's deliberate: a developer who can deploy the app can also
+    see what it's given.
+
+    And there's a quieter rule: anyone who may create a pod in a project
+    can read every Secret in that project, because the pod can mount it.
+    So the real security boundary for secrets is the project. Dev's secrets
+    in dev, prod's in prod, and the people who may deploy to prod are the
+    people who may read prod's secrets. That's exactly how the demo is set
+    up: user3 edits dev, can only view test, and has nothing in prod.
+  </aside>
+</section>
+
+<!-- etcd -->
+<section>
+  <div class="term">
+    <div>
+      <h2>Where Secrets are kept</h2>
+      <p class="def">In the cluster's database, etcd. Turn on etcd encryption: the disk and its backups no longer hold the values in clear text.</p>
+      <p class="where">One setting: <code>apiserver/cluster</code> <code>spec.encryption.type: aesgcm</code></p>
+    </div>
+    <svg class="diagram" viewBox="0 0 800 560" aria-label="The API server encrypts Secrets before writing them to etcd and decrypts them for anyone allowed to read them">
+      <use href="#i-user" x="30" y="70" width="100" height="100"/>
+      <text class="dg-small" x="80" y="200">allowed by RBAC</text>
+      <path class="dg-line" d="M140,120 H250" marker-end="url(#dg-arrow)"/>
+      <rect class="dg-box" x="260" y="40" width="260" height="170" rx="14"/>
+      <text class="dg-title" x="390" y="110">API server</text>
+      <text class="dg-small" x="390" y="145">encrypts on write,</text>
+      <text class="dg-small" x="390" y="173">decrypts on read</text>
+      <path class="dg-line" d="M525,120 H620" marker-end="url(#dg-arrow)"/>
+      <use href="#i-disk" x="630" y="60" width="130" height="130"/>
+      <text class="dg-small" x="695" y="220">etcd</text>
+      <rect class="dg-panel" x="20" y="290" width="760" height="200" rx="12"/>
+      <text class="dg-small left" x="50" y="340">Protects: a stolen disk, an etcd backup</text>
+      <text class="dg-small left" x="50" y="380">Doesn't protect: anyone RBAC lets read it</text>
+      <text class="dg-small left" x="50" y="420">The values still live in the cluster -</text>
+      <text class="dg-small left" x="50" y="455">a secret manager keeps the master copy elsewhere</text>
+    </svg>
+  </div>
+  <aside class="notes">
+    Secrets, like every other object, are stored in etcd, the cluster's
+    database. By default etcd is not encrypted at the application layer:
+    someone with the disk, or with an etcd backup, has every secret. One
+    setting on the cluster's APIServer object - encryption type aesgcm or
+    aescbc - makes the API server encrypt Secrets, ConfigMaps, Routes and
+    OAuth tokens before they're written; OpenShift manages and rotates the
+    keys. It takes a while to re-encrypt everything once, and it's
+    something every production cluster should have.
+
+    What it doesn't do: anyone allowed to read the Secret through the API
+    still gets the clear value. And the value still lives in the cluster -
+    copied into every cluster that needs it. That's the gap a secret
+    manager closes: the master copy lives outside, the cluster gets what it
+    needs when it needs it.
+  </aside>
+</section>
+
+<!-- git -->
+<section>
+  <div class="term">
+    <div>
+      <h2>No secrets in Git</h2>
+      <p class="def">Everything else about the app belongs in Git - its secrets don't. Git keeps history forever, and repositories get copied.</p>
+      <p class="where">In the demo: <b>Parts 1, 4</b></p>
+    </div>
+    <svg class="diagram" viewBox="0 0 800 560" aria-label="Three ways to keep a Git repository free of secret values: a reference to a secret manager (External Secrets), an encrypted file (Sealed Secrets, SOPS), or nothing at all">
+      <use href="#i-git" x="30" y="40" width="110" height="110"/>
+      <text class="dg-small left" x="160" y="80">In the repository:</text>
+      <text class="dg-small left" x="160" y="112">Deployment, ConfigMap, Route...</text>
+      <rect class="dg-box" x="20" y="180" width="760" height="100" rx="12"/>
+      <text class="dg-title left" x="50" y="225">A reference - ExternalSecret</text>
+      <text class="dg-small left" x="50" y="258">"key guestbook/config" - the value stays in the manager (today)</text>
+      <rect class="dg-panel" x="20" y="300" width="760" height="100" rx="12"/>
+      <text class="dg-title left" x="50" y="345">An encrypted file</text>
+      <text class="dg-small left" x="50" y="378">Sealed Secrets, SOPS - only the cluster can open it</text>
+      <rect class="dg-panel" x="20" y="420" width="760" height="100" rx="12" style="stroke:#ee0000"/>
+      <text class="dg-title left dg-red" x="50" y="465">Never: a Secret's YAML</text>
+      <text class="dg-small left" x="50" y="498">base64 is clear text - and deleting it doesn't remove it from history</text>
+    </svg>
+  </div>
+  <aside class="notes">
+    In earlier sessions we recommended keeping everything about an
+    application in Git and letting a tool like Argo CD apply it. Secrets
+    are the exception. Git never forgets - deleting a file leaves it in the
+    history - and repositories are cloned to laptops and build servers. A
+    Secret's YAML in Git is a password in clear text, copied everywhere.
+
+    Two common ways out. Put a reference in Git instead of the value: an
+    ExternalSecret says "the key guestbook/config from our secret manager",
+    and an operator fetches it - that's today's demo. Or encrypt the file
+    so only the cluster can open it: Sealed Secrets, or SOPS with a key
+    management service. Both are fine; the reference has the advantage
+    that rotation happens in one place.
+  </aside>
+</section>
+</section>
+
+<!-- ================================================================ CONCEPTS 2: SECRET MANAGER
+     Overview; the details are vertical slides (DOWN), optional -->
+<section>
+<section>
+  <h2>Your secret manager and OpenShift</h2>
+  <p class="subheading">The manager keeps the values - OpenShift keeps a reference, and asks</p>
+  <svg class="diagram" viewBox="0 0 1600 600" style="max-width:1600px" aria-label="A secret manager outside the projects holds the values. In each project an ExternalSecret names a key; the External Secrets operator logs in to the manager as the project's service account, fetches the value and writes a Secret, refreshing it on a schedule. The pod uses the Secret as before.">
+    <!-- the manager -->
+    <rect class="dg-box" x="20" y="20" width="440" height="460" rx="16"/>
+    <text class="dg-label left" x="46" y="56">THE SECRET MANAGER</text>
+    <use href="#i-vault" x="60" y="90" width="150" height="150"/>
+    <text class="dg-small left" x="230" y="140">HashiCorp Vault</text>
+    <text class="dg-small left" x="230" y="172">CyberArk, AWS, Azure,</text>
+    <text class="dg-small left" x="230" y="200">Google, IBM, ...</text>
+    <text class="dg-small left" x="60" y="300">holds the values</text>
+    <text class="dg-small left" x="60" y="335">decides who may read what</text>
+    <text class="dg-small left" x="60" y="370">rotates, expires, audits</text>
+    <text class="dg-small left" x="60" y="405">one place for every cluster</text>
+    <!-- the operator -->
+    <path class="dg-line" d="M760,245 H470" marker-end="url(#dg-arrow)"/>
+    <text class="dg-small" x="615" y="225">logs in as the project,</text>
+    <text class="dg-small" x="615" y="280">reads, re-reads</text>
+    <rect class="dg-panel" x="770" y="160" width="300" height="170" rx="14" style="stroke:#ee0000"/>
+    <use href="#i-task" x="790" y="185" width="110" height="110"/>
+    <text class="dg-small left" x="910" y="230">External</text>
+    <text class="dg-small left" x="910" y="258">Secrets</text>
+    <text class="dg-small left" x="910" y="286">operator</text>
+    <path class="dg-line" d="M1075,245 H1150" marker-end="url(#dg-arrow)"/>
+    <!-- the project -->
+    <rect class="dg-box grey" x="1160" y="20" width="420" height="460" rx="16"/>
+    <text class="dg-label left" x="1186" y="56">A PROJECT</text>
+    <use href="#i-doc" x="1190" y="80" width="90" height="90"/>
+    <text class="dg-small left" x="1290" y="115">ExternalSecret:</text>
+    <text class="dg-small left" x="1290" y="145">which key - no value</text>
+    <use href="#i-key" x="1190" y="200" width="90" height="90"/>
+    <text class="dg-small left" x="1290" y="235">Secret: written and</text>
+    <text class="dg-small left" x="1290" y="265">kept current for you</text>
+    <use href="#i-pod" x="1190" y="320" width="90" height="90"/>
+    <text class="dg-small left" x="1290" y="355">the app: unchanged</text>
+    <text class="dg-small left" x="1290" y="385">env vars or files</text>
+    <rect class="dg-panel" x="20" y="510" width="1560" height="70" rx="12"/>
+    <text class="dg-small" x="800" y="553">Red Hat supports the operator: External Secrets Operator for Red Hat OpenShift</text>
+  </svg>
+  <aside class="notes">
+    The picture for the whole demo. On the left, your secret manager - we
+    use HashiCorp Vault today, but it could be CyberArk, AWS Secrets
+    Manager, Azure Key Vault, Google's or IBM's: the External Secrets
+    operator speaks to dozens of them. The manager holds the values, decides
+    who may read what, rotates them, expires them and keeps an audit log -
+    in one place, for every cluster you run.
+
+    On the right, a project. Instead of a Secret with the value, the
+    project has an ExternalSecret: "I need the key guestbook/config" - no
+    value in it, so it can live in Git. In the middle, the External Secrets
+    operator. It logs in to the manager as that project - using the
+    project's own service account - fetches the value, and writes a normal
+    Secret. Then it checks again on a schedule, so a changed value shows up
+    without anyone touching the cluster. The application doesn't change at
+    all: it still reads env vars or files.
+
+    Red Hat ships and supports the operator for OpenShift. Press DOWN for
+    how Vault works, the other ways to get a secret into a pod, how to
+    install Vault on OpenShift and a note on licensing - or RIGHT for the
+    demo.
+  </aside>
+</section>
+
+<!-- how Vault works -->
+<section>
+  <div class="term">
+    <div>
+      <h2>How Vault works</h2>
+      <p class="def">Starts sealed. Log in (auth method), get a token whose policies say which paths you may use. Behind each path, a secret engine.</p>
+      <p class="where">In the demo: <b>Parts 2, 3</b></p>
+    </div>
+    <svg class="diagram" viewBox="0 0 800 560" aria-label="A client logs in through an auth method, gets a token with policies, and reads paths served by secret engines: key/value, database, PKI. Vault starts sealed and must be unsealed.">
+      <rect class="dg-box" x="20" y="20" width="760" height="420" rx="16"/>
+      <use href="#i-lock" x="40" y="40" width="70" height="70"/>
+      <text class="dg-small left" x="120" y="70">sealed at start - unseal with</text>
+      <text class="dg-small left" x="120" y="98">key shares, or a cloud KMS / HSM</text>
+      <rect class="dg-panel" x="40" y="130" width="220" height="280" rx="10"/>
+      <text class="dg-label" x="150" y="165">1 · LOG IN</text>
+      <text class="dg-small" x="150" y="215">kubernetes</text>
+      <text class="dg-small" x="150" y="250">userpass</text>
+      <text class="dg-small" x="150" y="285">LDAP, OIDC</text>
+      <text class="dg-small" x="150" y="320">AppRole, cert</text>
+      <path class="dg-line" d="M265,270 H300" marker-end="url(#dg-arrow)"/>
+      <rect class="dg-panel" x="305" y="130" width="190" height="280" rx="10" style="stroke:#ee0000"/>
+      <text class="dg-label" x="400" y="165">2 · POLICY</text>
+      <text class="dg-mono" x="400" y="230">path "dev/*"</text>
+      <text class="dg-mono" x="400" y="265">read</text>
+      <text class="dg-small" x="400" y="330">deny unless</text>
+      <text class="dg-small" x="400" y="360">allowed</text>
+      <path class="dg-line" d="M500,270 H535" marker-end="url(#dg-arrow)"/>
+      <rect class="dg-panel" x="540" y="130" width="220" height="280" rx="10"/>
+      <text class="dg-label" x="650" y="165">3 · ENGINES</text>
+      <text class="dg-small" x="650" y="215">key/value</text>
+      <text class="dg-small" x="650" y="250">database logins</text>
+      <text class="dg-small" x="650" y="285">PKI certificates</text>
+      <text class="dg-small" x="650" y="320">cloud, SSH, ...</text>
+      <text class="dg-small" x="400" y="500">Everything is a path: dev/data/guestbook/config, database/creds/guestbook-prod</text>
+    </svg>
+  </div>
+  <aside class="notes">
+    Four ideas cover most of Vault. It starts sealed: its storage is
+    encrypted, and after every start someone - or something - must unseal
+    it. Classic Vault splits the unseal key into shares held by different
+    people; production setups use auto-unseal with a cloud key service or
+    an HSM. Our demo keeps a single key in a Secret, which is a demo
+    shortcut and nothing else.
+
+    Every client logs in through an auth method. Applications on OpenShift
+    use the kubernetes method: they present their service account token,
+    Vault checks it with the cluster, and a role maps "this service account
+    in this project" to policies. People use LDAP, OIDC or - in our demo -
+    a username and password. Policies are lists of paths and what you may
+    do there; anything not allowed is denied. And behind the paths sit
+    secret engines: key/value for static secrets, the database engine that
+    creates logins on demand, the PKI engine that issues certificates, and
+    many more.
+  </aside>
+</section>
+
+<!-- three ways into a pod -->
+<section>
+  <div class="term">
+    <div>
+      <h2>Three ways into a pod</h2>
+      <p class="def">Copy into a Secret (External Secrets), write a file from a sidecar (Vault Agent), or mount a volume (Secrets Store CSI driver).</p>
+      <p class="where">In the demo: <b>External Secrets</b></p>
+    </div>
+    <svg class="diagram" viewBox="0 0 800 560" aria-label="Three patterns compared: External Secrets copies into a Kubernetes Secret, the app is unchanged; the Vault Agent sidecar writes files in the pod, nothing stored in the cluster; the Secrets Store CSI driver mounts a volume">
+      <rect class="dg-box" x="20" y="20" width="760" height="150" rx="12"/>
+      <use href="#i-task" x="40" y="45" width="90" height="90"/>
+      <text class="dg-title left" x="150" y="70">External Secrets operator</text>
+      <text class="dg-small left" x="150" y="105">copies into a Secret - app unchanged</text>
+      <text class="dg-small left" x="150" y="138">value is in etcd too; any manager</text>
+      <rect class="dg-panel" x="20" y="195" width="760" height="150" rx="12"/>
+      <use href="#i-pod-new" class="grey" x="40" y="220" width="90" height="90"/>
+      <text class="dg-title left" x="150" y="245">Vault Agent sidecar</text>
+      <text class="dg-small left" x="150" y="280">writes files inside the pod - never in etcd</text>
+      <text class="dg-small left" x="150" y="313">a webhook and a sidecar per pod; Vault only</text>
+      <rect class="dg-panel" x="20" y="370" width="760" height="150" rx="12"/>
+      <use href="#i-disk" class="grey" x="40" y="395" width="90" height="90"/>
+      <text class="dg-title left" x="150" y="420">Secrets Store CSI driver</text>
+      <text class="dg-small left" x="150" y="455">mounts the values as a volume</text>
+      <text class="dg-small left" x="150" y="488">a driver on every node; several managers</text>
+    </svg>
+  </div>
+  <aside class="notes">
+    There's more than one way to get a value from the manager into a pod,
+    and it's worth knowing the trade-offs. The External Secrets operator
+    copies the value into a normal Secret. The application needs no change
+    at all and every manager is supported - but the value also lives in the
+    cluster's etcd, so etcd encryption and RBAC matter. That's what we
+    demo; it's the most common choice.
+
+    The Vault Agent injector adds a sidecar container to each pod - through
+    an admission webhook - and the agent writes the secrets to files inside
+    the pod. Nothing lands in etcd, and the agent can renew leases itself.
+    It's Vault-only, and every pod carries an extra container. The Secrets
+    Store CSI driver mounts values as a volume through a driver on every
+    node; OpenShift ships the driver, with providers for several managers.
+    You can mix them - many teams use External Secrets for most apps and
+    the agent or CSI for the few where the value must never touch etcd.
+  </aside>
+</section>
+
+<!-- BACKUP: installing Vault -->
+<section>
+  <h3>Backup: installing Vault on OpenShift</h3>
+  <p class="subheading">What we did before the session - about 10 minutes</p>
+  <div class="steps">
+    <ol>
+      <li>HashiCorp's <b>Helm chart</b> - its repository added to the project: Developer Catalog → Helm</li>
+      <li>Values: <code>global.openshift</code>, UI and Route on, injector off</li>
+      <li>Initialize once, <b>unseal</b> after every restart</li>
+      <li>Operators from OperatorHub: <b>External Secrets</b> and <b>cert-manager</b> (Red Hat), <b>Vault Config Operator</b> (community)</li>
+      <li>Production: 3 pods (Raft), auto-unseal, TLS, audit log, snapshots</li>
+    </ol>
+    <div>
+      <p class="cli-label">The same, as code</p>
+<pre><code class="language-yaml"># ProjectHelmChartRepository: the chart in this project's catalog
+spec:
+  name: HashiCorp
+  connectionConfig:
+    url: https://helm.releases.hashicorp.com
+---
+# values.yaml
+global:   {openshift: true}
+injector: {enabled: false}
+ui:       {enabled: true}
+server:
+  standalone: {enabled: true}
+  route: {enabled: true, tls: {termination: edge}}</code></pre>
+<pre><code class="language-bash">helm install vault vault -n demo-vault -f values.yaml \
+  --repo https://helm.releases.hashicorp.com
+oc exec -n demo-vault vault-0 -- vault operator init
+oc exec -n demo-vault vault-0 -- vault operator unseal</code></pre>
+    </div>
+  </div>
+  <aside class="notes">
+    Shown only if someone asks how the Vault we use got there. HashiCorp
+    publishes Vault as a Helm chart. We added HashiCorp's chart repository
+    to the demo-vault project only - a ProjectHelmChartRepository - so the
+    chart shows up in that project's Developer Catalog under Helm, and the
+    console's Helm page lists the release with Upgrade, Rollback and
+    Uninstall. global.openshift adapts the chart to OpenShift's security
+    defaults; we turned the UI and a Route on, and the Agent injector off -
+    it would add a cluster-wide admission webhook we don't need.
+
+    A new Vault must be initialized once - that prints the unseal keys and
+    the first root token - and unsealed after every restart. Then three
+    operators: External Secrets and cert-manager are Red Hat operators
+    from OperatorHub; Vault Config Operator, which lets us write Vault's
+    configuration as YAML, is a community operator. For production: three
+    Vault pods with integrated Raft storage, auto-unseal with a KMS or HSM,
+    TLS on Vault's own listener, an audit device, and regular snapshots.
+    Removing it all: delete the Vault Config Operator objects first - their
+    finalizers clean up inside Vault - then helm uninstall, then the
+    project (Helm leaves the data PVC behind).
+  </aside>
+</section>
+
+<!-- licensing -->
+<section>
+  <div class="term">
+    <div>
+      <h2>A note on licensing</h2>
+      <p class="def">Vault is source-available (Business Source License) since 2023; HashiCorp is now part of IBM. OpenBao is the open-source fork.</p>
+      <p class="where">The OpenShift side is the same for both</p>
+    </div>
+    <svg class="diagram" viewBox="0 0 800 560" aria-label="HashiCorp Vault: Business Source License since version 1.15, Community and Enterprise editions; OpenBao: open-source fork under the Linux Foundation, Mozilla Public License; both work with External Secrets and cert-manager">
+      <rect class="dg-box" x="20" y="20" width="370" height="330" rx="14"/>
+      <use href="#i-vault" x="40" y="40" width="90" height="90"/>
+      <text class="dg-title left" x="145" y="95">Vault</text>
+      <text class="dg-small left" x="45" y="180">HashiCorp, an IBM company</text>
+      <text class="dg-small left" x="45" y="215">BSL 1.1 since 1.15 (2023)</text>
+      <text class="dg-small left" x="45" y="250">Community and Enterprise</text>
+      <text class="dg-small left" x="45" y="285">editions; support contracts</text>
+      <rect class="dg-panel" x="410" y="20" width="370" height="330" rx="14"/>
+      <use href="#i-vault" class="grey" x="430" y="40" width="90" height="90"/>
+      <text class="dg-title left" x="535" y="95">OpenBao</text>
+      <text class="dg-small left" x="435" y="180">Linux Foundation project</text>
+      <text class="dg-small left" x="435" y="215">fork of Vault 1.14</text>
+      <text class="dg-small left" x="435" y="250">Mozilla Public License 2.0</text>
+      <text class="dg-small left" x="435" y="285">mostly API-compatible</text>
+      <rect class="dg-panel" x="20" y="380" width="760" height="110" rx="12"/>
+      <text class="dg-small" x="400" y="425">External Secrets, cert-manager and Vault Config Operator talk to either</text>
+      <text class="dg-small" x="400" y="460">Check your organisation's licence policy before you choose</text>
+    </svg>
+  </div>
+  <aside class="notes">
+    In case it comes up - it usually does. In 2023 HashiCorp moved Vault,
+    from version 1.15 on, from the Mozilla Public License to the Business
+    Source License: the source is public and you may run it, but not offer
+    it as a competing product. HashiCorp has since become part of IBM.
+    Vault comes as a free Community edition and a paid Enterprise edition
+    with support.
+
+    OpenBao is a community fork of the last open-source Vault, now a Linux
+    Foundation project under the Mozilla Public License. It's largely
+    API-compatible, so the operators in today's demo work with it too. We
+    don't recommend one over the other here - that's a question for your
+    licensing and support policies. Red Hat supports the OpenShift side:
+    the External Secrets operator and cert-manager.
+  </aside>
+</section>
+</section>
+
+<!-- ================================================================ DEMO INTRO -->
+<section>
+  <h2>Live demo: today's setup</h2>
+  <p class="subheading">One app in three environments, one secret manager</p>
+  <svg class="diagram" viewBox="0 0 1600 640" style="max-width:1600px" aria-label="Project demo-vault with Vault (key/value stores dev, test, prod; database and PKI engines) and the shared PostgreSQL; three projects demo-secrets-dev, -test and -prod, each with a guestbook whose database password is a hand-made Secret. External Secrets and cert-manager connect them during the demo.">
+    <!-- demo-vault -->
+    <rect class="dg-box" x="10" y="10" width="620" height="470" rx="16"/>
+    <text class="dg-label left" x="36" y="46">PROJECT DEMO-VAULT</text>
+    <use href="#i-vault" x="40" y="80" width="140" height="140"/>
+    <text class="dg-small left" x="200" y="110">HashiCorp Vault - web UI</text>
+    <text class="dg-small left" x="200" y="150">dev/  test/  prod/ - one store per environment</text>
+    <text class="dg-small left" x="200" y="190">database/ - PostgreSQL logins</text>
+    <text class="dg-small left" x="200" y="222">pki/ - a private CA</text>
+    <use href="#i-disk" x="40" y="270" width="120" height="120"/>
+    <text class="dg-small left" x="180" y="310">PostgreSQL - one database</text>
+    <text class="dg-small left" x="180" y="340">per environment</text>
+    <text class="dg-small left" x="40" y="440">configured as YAML: Vault Config Operator</text>
+    <!-- arrows -->
+    <path class="dg-line" d="M760,245 H640" marker-end="url(#dg-arrow)"/>
+    <text class="dg-small" x="700" y="225">asks</text>
+    <!-- environments -->
+    <rect class="dg-box grey" x="770" y="10" width="820" height="140" rx="14"/>
+    <text class="dg-label left" x="796" y="46">DEMO-SECRETS-DEV</text>
+    <use href="#i-pod" x="800" y="60" width="80" height="80"/>
+    <text class="dg-small left" x="900" y="95">guestbook (green) - user3 edits, user2 views</text>
+    <text class="dg-small left" x="900" y="127">Reloader - restarts on a changed Secret</text>
+    <rect class="dg-box grey" x="770" y="170" width="820" height="140" rx="14"/>
+    <text class="dg-label left" x="796" y="206">DEMO-SECRETS-TEST</text>
+    <use href="#i-pod" x="800" y="220" width="80" height="80"/>
+    <text class="dg-small left" x="900" y="255">guestbook (yellow) - user3 views</text>
+    <rect class="dg-box" x="770" y="330" width="820" height="150" rx="14"/>
+    <text class="dg-label left" x="796" y="366">DEMO-SECRETS-PROD</text>
+    <use href="#i-pod" x="800" y="380" width="80" height="80"/>
+    <text class="dg-small left" x="900" y="415">guestbook (red) - admin only</text>
+    <use href="#i-cert" x="1400" y="370" width="90" height="90"/>
+    <text class="dg-small" x="1445" y="470">Part 7</text>
+    <!-- bottom -->
+    <rect class="dg-panel" x="10" y="510" width="1580" height="110" rx="12"/>
+    <use href="#i-key" x="40" y="525" width="80" height="80"/>
+    <text class="dg-small left" x="140" y="560">At the start: each guestbook's database password is a Secret made by hand - "the old way".</text>
+    <text class="dg-small left" x="140" y="595">Each page shows the database user it logged in as, its API key (twice) and its certificate.</text>
+  </svg>
+  <aside class="notes">
+    What's prepared. On the left, project demo-vault: our secret manager,
+    HashiCorp Vault, with its web UI. It has a key/value store per
+    environment - dev, test and prod - a database engine that creates
+    PostgreSQL logins, and a PKI engine, a private certificate authority.
+    Vault's configuration was written as YAML and applied by Vault Config
+    Operator. Next to it the PostgreSQL server, one database per
+    environment.
+
+    On the right, three projects with the same guestbook application - the
+    one from our first session - in green for dev, yellow for test and red
+    for prod. user3 is a developer: edit in dev, view in test, nothing in
+    prod. user2 can only view dev. Right now each guestbook logs in to its
+    database with a password that sits in a Secret somebody created by hand
+    - the way many applications run today. The page shows which database
+    user it's logged in as, an API key read two ways, and its certificate,
+    so every change today shows up in the browser.
+
+    Now switch to the browser: the console as user3 (Developer
+    perspective), dev's guestbook in a second tab, and the Vault UI. And the
+    terminal (bash --rcfile ~/faa-demo/demo5-secrets/demo.rc).
+  </aside>
+</section>
+
+<!-- Part 1 -->
+<section>
+  <section>
+    <h3>1 · The old way</h3>
+    <p class="subheading">A Secret typed in by hand - readable, copied, never changed</p>
+    <div class="steps">
+      <ol>
+        <li>dev's guestbook: logged in as <b>guestbook_dev</b></li>
+        <li>Secret <b>guestbook-db</b>: Reveal values</li>
+        <li>Create Secret <b>guestbook-api</b> by hand - restart to use it</li>
+        <li>The YAML that ends up in Git: base64</li>
+        <li>user2 (view): the ConfigMap yes, the Secret no</li>
+      </ol>
+      <div>
+        <p class="cli-label">The same, as code</p>
+<pre><code class="language-bash">oc extract secret/guestbook-db --to=-
+oc create secret generic guestbook-api \
+  --from-literal=api-key=dev-api-key-0001 \
+  --dry-run=client -o yaml
+grep api-key: old-way-secret.yaml | awk '{print $2}' \
+  | base64 -d
+oc rollout restart deployment/guestbook
+oc get secret guestbook-db          # user2: Forbidden</code></pre>
+      </div>
+    </div>
+    <aside class="notes">
+DRAFT - to be rehearsed. Browser tab dev guestbook (green): point at the
+      box at the top - Database user guestbook_dev, API key "(not set)".
+      Console as user3, Developer perspective, project demo-secrets-dev:
+      Secrets → guestbook-db → Reveal values. "A username and password,
+      created by hand when the app was set up. Who knows it? Everyone who
+      could read this page, everyone it was emailed to. When was it last
+      changed? Probably never - changing it means changing the database
+      and this Secret at the same moment, and restarting the app."
+      Create → Key/value secret: name guestbook-api, key api-key, value
+      dev-api-key-0001. The page still says "(not set)": the app reads its
+      env vars at start. Terminal (user3): oc rollout restart
+      deployment/guestbook - now it shows. Then (cheat 1): oc create secret
+      ... --dry-run=client -o yaml - "this is the file people commit to
+      Git", cat old-way-secret.yaml and decode it in one line.
+      Switch to user2 (view): oc get configmap guestbook-config -o yaml -
+      fine; oc get secret guestbook-db - Forbidden. "The view role can't
+      read Secrets - but anyone who can edit, can."
+      Press DOWN for the backup screenshots.
+    </aside>
+  </section>
+  <section class="backup">
+    <span class="backup-tag">Backup</span><h3>The old way</h3>
+    <div class="shot-pair">
+      <figure><div class="shot" data-src="images/demo5-old-guestbook-db.webp" data-caption="Console, Secrets, guestbook-db with Reveal values: the database user and password in clear text"></div><figcaption>1 · A hand-made Secret: anyone with edit can read it</figcaption></figure>
+      <figure><div class="shot" data-src="images/demo5-old-page.webp" data-caption="dev's guestbook page: Database user guestbook_dev, API key set by hand"></div><figcaption>2 · The guestbook, logged in with the shared password</figcaption></figure>
+    </div>
+    <aside class="notes">
+      Left: a Secret created by hand in the console, with its values
+      revealed - anyone with edit rights in the project sees the database
+      password. Right: the guestbook in the dev environment, logged in to
+      PostgreSQL with that one long-lived user. The API key only appeared
+      after the pod was restarted, because environment variables are read
+      when a container starts.
+    </aside>
+  </section>
+</section>
+
+<!-- Part 2 -->
+<section>
+  <section>
+    <h3>2 · The secret manager</h3>
+    <p class="subheading">Vault: where the values live, and who may read them</p>
+    <div class="steps">
+      <ol>
+        <li>Vault UI: secret engines <b>dev/ test/ prod/</b>, database/, pki/</li>
+        <li><b>guestbook/config</b> in dev and prod: same key, different values, versions</li>
+        <li>Access: auth methods <b>kubernetes</b> and userpass</li>
+        <li>Console (admin): Helm → release <b>vault</b></li>
+      </ol>
+      <div>
+        <p class="cli-label">The same, as code</p>
+<pre><code class="language-bash">vault_admin secrets list
+vault_admin auth list
+vault_admin kv get dev/guestbook/config
+helm list -n demo-vault
+oc get pods,pvc -n demo-vault</code></pre>
+      </div>
+    </div>
+    <aside class="notes">
+DRAFT - to be rehearsed. Vault UI (VAULT_URL from the cheat-sheet), sign
+      in as admin with the root token (cheat 2 prints it - "a demo shortcut:
+      in real life the root token is revoked after setup").
+      Secrets engines: dev/, test/, prod/ (key/value), database/, pki/.
+      Open dev/ → guestbook/config: api-key dev-api-key-1001, partner
+      sandbox.partner.example. Then prod/ → guestbook/config: same keys,
+      different values. Show the version history. "One place, every
+      environment, every value versioned."
+      Access → Auth methods: kubernetes (applications log in with their
+      service account) and userpass (user3, for the demo - you'd use LDAP
+      or OIDC). Policies: vault-admin, developer-dev, cert-manager-prod -
+      "the guestbook has none yet: it can read nothing."
+      Console as admin, Administrator → Helm (or Developer → Helm in
+      demo-vault): release vault, its resources, Upgrade/Rollback. "Installed
+      before the session - the backup slide under the concepts shows how."
+      Terminal (admin, cheat 2): vault_admin secrets list / auth list / kv
+      get dev/guestbook/config.
+      Press DOWN for the backup screenshots.
+    </aside>
+  </section>
+  <section class="backup">
+    <span class="backup-tag">Backup</span><h3>The secret manager</h3>
+    <div class="shot-pair">
+      <figure><div class="shot" data-src="images/demo5-vault-engines.webp" data-caption="Vault UI, Secrets engines: dev, test, prod (key/value), database, pki"></div><figcaption>1 · One key/value store per environment</figcaption></figure>
+      <figure><div class="shot" data-src="images/demo5-vault-kv-prod.webp" data-caption="Vault UI, prod/guestbook/config: api-key and partner, with version history"></div><figcaption>2 · prod's values - versioned</figcaption></figure>
+    </div>
+    <aside class="notes">
+      Vault's web UI. Left: the secret engines - a key/value store for each
+      environment, the database engine that creates PostgreSQL logins and
+      the PKI engine that issues certificates. Right: the guestbook's
+      configuration in prod. dev and test have the same keys with their own
+      values; every change is kept as a new version.
+    </aside>
+  </section>
+</section>
+
+<!-- Part 3 -->
+<section>
+  <section>
+    <h3>3 · Connect OpenShift to Vault</h3>
+    <p class="subheading">Who may read what - written as code, not clicked</p>
+    <div class="steps">
+      <ol>
+        <li>Per environment: a Vault <b>policy</b> and a <b>login role</b> - as YAML</li>
+        <li>Vault UI: Policies → guestbook-prod appears</li>
+        <li>Per project: a <b>service account</b> and a <b>SecretStore</b></li>
+        <li>SecretStores: <b>Valid</b> - OpenShift can log in to Vault</li>
+      </ol>
+      <div>
+        <svg class="mini diagram" viewBox="0 0 640 200" aria-label="Service account guestbook-vault in demo-secrets-prod logs in to Vault's kubernetes auth method with role guestbook-prod and may read prod's values only">
+          <use href="#i-user" x="10" y="40" width="100" height="100"/>
+          <text class="dg-small" x="60" y="175">SA in prod</text>
+          <path class="dg-line" d="M120,90 H230" marker-end="url(#dg-arrow)"/>
+          <text class="dg-small" x="175" y="70">role</text>
+          <use href="#i-vault" x="240" y="40" width="100" height="100"/>
+          <text class="dg-small" x="290" y="175">Vault</text>
+          <path class="dg-line" d="M350,90 H460" marker-end="url(#dg-arrow)"/>
+          <text class="dg-small" x="405" y="70">policy</text>
+          <text class="dg-title" x="550" y="100">prod/</text>
+          <text class="dg-small" x="550" y="175">only</text>
+        </svg>
+        <p class="cli-label">The same, as code</p>
+<pre><code class="language-bash">oc create -f vault-guestbook-access.yaml
+oc get policies.redhatcop.redhat.io,\
+kubernetesauthengineroles -n demo-vault
+vault_admin policy read guestbook-prod
+oc create -f guestbook-secretstores.yaml
+oc get secretstores -A</code></pre>
+      </div>
+    </div>
+    <aside class="notes">
+DRAFT - to be rehearsed. Terminal (admin, cheat 3): cat
+      vault-guestbook-access.yaml - "Vault's own configuration, as
+      Kubernetes objects: a policy that may read prod's guestbook values and
+      prod's database logins, and a login role that says only the service
+      account guestbook-vault in demo-secrets-prod gets that policy. Three
+      of each, one per environment." oc create -f ...; oc get ... -
+      ReconcileSuccessful. Vault UI: Policies - guestbook-dev, -test, -prod
+      are there now; Access → kubernetes → Roles. "Nobody clicked that -
+      and it's in Git, reviewed like any other change."
+      cat guestbook-secretstores.yaml - per project a service account and a
+      SecretStore: which Vault, which store (dev/, test/ or prod/), which
+      role. oc create -f ...; oc get secretstores -A: STATUS Valid,
+      READY True - the operator logged in to Vault as each project.
+      Console (admin): Installed Operators → External Secrets → SecretStore
+      tab, or Search → SecretStore.
+      Mention: Vault Config Operator's objects are allowed for project
+      editors too (they aggregate to edit) - the real gate is the Vault
+      role it logs in with, which only exists for demo-vault.
+      Press DOWN for the backup screenshots.
+    </aside>
+  </section>
+  <section class="backup">
+    <span class="backup-tag">Backup</span><h3>Connect OpenShift to Vault</h3>
+    <div class="shot-pair">
+      <figure><div class="shot" data-src="images/demo5-connect-policies.webp" data-caption="Vault UI, Policies: guestbook-dev, guestbook-test, guestbook-prod, created by Vault Config Operator"></div><figcaption>1 · Policies written by the operator, from YAML</figcaption></figure>
+      <figure><div class="shot" data-src="images/demo5-connect-secretstores.webp" data-caption="Console, SecretStores in the three projects: status Valid, Ready"></div><figcaption>2 · Each project can log in to Vault - as itself</figcaption></figure>
+    </div>
+    <aside class="notes">
+      Left: the Vault policies that came from Kubernetes objects applied
+      with oc create - one per environment, each allowing that environment's
+      values and nothing else. Right: a SecretStore in each project, all
+      Valid: the External Secrets operator logged in to Vault with that
+      project's service account.
+    </aside>
+  </section>
+</section>
+
+<!-- Part 4 -->
+<section>
+  <section>
+    <h3>4 · Same app, different values</h3>
+    <p class="subheading">One file in every environment - each gets its own secret</p>
+    <div class="steps">
+      <ol>
+        <li>user3: remove the hand-made Secret; create the <b>ExternalSecret</b></li>
+        <li>Secret <b>guestbook-api</b> appears - owned by the ExternalSecret</li>
+        <li>Admin: the <b>same file</b> in test and prod</li>
+        <li>Three pages, three API keys</li>
+        <li>user3 tries prod's values from dev: <b>403</b></li>
+      </ol>
+      <div>
+        <p class="cli-label">The same, as code</p>
+<pre><code class="language-yaml">kind: ExternalSecret      # no namespace, no value
+spec:
+  secretStoreRef: {name: vault}
+  target: {name: guestbook-api}
+  data:
+    - secretKey: api-key
+      remoteRef: {key: guestbook/config, property: api-key}</code></pre>
+<pre><code class="language-bash">oc create -f guestbook-api-externalsecret.yaml
+oc create -f guestbook-api-externalsecret.yaml \
+  -n demo-secrets-prod
+oc get externalsecret peek-prod   # SecretSyncedError</code></pre>
+      </div>
+    </div>
+    <aside class="notes">
+DRAFT - to be rehearsed. Terminal (user3, cheat 4): oc delete secret
+      guestbook-api - "retire the hand-made one". cat
+      guestbook-api-externalsecret.yaml: "No namespace, no value - only the
+      name of a key. This file is safe in Git." oc create -f ...; oc get
+      externalsecret guestbook-api - SecretSynced. Console (user3):
+      Secrets → guestbook-api, owned by the ExternalSecret; Reveal values -
+      dev-api-key-1001, from Vault. oc rollout restart deployment/guestbook
+      (env var) - the page shows ...1001.
+      Admin: the same file with -n demo-secrets-test and -n
+      demo-secrets-prod, restart both. Open the three guestbook tabs: three
+      colours, three different keys - "the same file, the same app; the
+      project decides which store it reads."
+      user3: oc create -f guestbook-peek-prod.yaml - a SecretStore pointing
+      at prod/, with dev's login. oc get externalsecret peek-prod -
+      SecretSyncedError; oc describe ... | tail - 403 permission denied.
+      "Dev's identity can't read prod - even if a developer writes the YAML
+      to try." oc delete -f guestbook-peek-prod.yaml.
+      Vault UI, sign out, sign in as user3 (Username, user3/welcome1): dev/
+      opens, prod/ - permission denied. That's the policy difference by
+      environment: developers manage dev's values, only the admin prod's.
+      Press DOWN for the backup screenshots.
+    </aside>
+  </section>
+  <section class="backup">
+    <span class="backup-tag">Backup</span><h3>Same app, different values</h3>
+    <div class="shot-pair">
+      <figure><div class="shot" data-src="images/demo5-env-externalsecret.webp" data-caption="Console, ExternalSecret guestbook-api in demo-secrets-dev: SecretSynced, owning Secret guestbook-api"></div><figcaption>1 · An ExternalSecret: a reference, synced from Vault</figcaption></figure>
+      <figure><div class="shot" data-src="images/demo5-env-denied.webp" data-caption="ExternalSecret peek-prod in dev: SecretSyncedError, Vault returned 403 permission denied"></div><figcaption>2 · dev can't read prod's values</figcaption></figure>
+    </div>
+    <aside class="notes">
+      Left: an ExternalSecret in the dev project. It names a key, not a
+      value; the operator fetched the value from Vault's dev store and
+      created the Secret guestbook-api. The same file in test and prod gives
+      those projects their own values. Right: an attempt from dev to read
+      prod's store, refused by Vault - dev's login role only carries dev's
+      policy.
+    </aside>
+  </section>
+</section>
+
+<!-- Part 5 -->
+<section>
+  <section>
+    <h3>5 · Rotating a secret</h3>
+    <p class="subheading">Change it in one place - files follow, env vars need a restart</p>
+    <div class="steps">
+      <ol>
+        <li>Vault UI (user3): new version of dev's <b>api-key</b></li>
+        <li>Within a minute: the Secret changes</li>
+        <li>Page: the <b>file</b> follows, the <b>env var</b> doesn't</li>
+        <li>Reloader: one annotation - the next change restarts the pod</li>
+      </ol>
+      <div>
+        <svg class="mini diagram" viewBox="0 0 640 200" aria-label="A new value in Vault reaches the Secret within the refresh interval; a mounted file updates in the running pod; an environment variable needs a restart, which Reloader does">
+          <use href="#i-vault" x="0" y="50" width="90" height="90"/>
+          <path class="dg-line" d="M95,95 H160" marker-end="url(#dg-arrow)"/>
+          <use href="#i-key" x="165" y="50" width="90" height="90"/>
+          <text class="dg-small" x="210" y="170">Secret</text>
+          <path class="dg-line" d="M260,80 H330" marker-end="url(#dg-arrow)"/>
+          <path class="dg-line grey" d="M260,115 H330" marker-end="url(#dg-arrow-grey)"/>
+          <text class="dg-small left" x="340" y="85">file: ~1 min, no restart</text>
+          <text class="dg-small left" x="340" y="122">env var: restart (Reloader)</text>
+        </svg>
+        <p class="cli-label">The same, as code</p>
+<pre><code class="language-bash">oc extract secret/guestbook-api --to=-
+oc annotate deployment/guestbook \
+  secret.reloader.stakater.com/reload=guestbook-api
+oc get pods -w
+vault_admin kv patch dev/guestbook/config \
+  api-key=dev-api-key-1004</code></pre>
+      </div>
+    </div>
+    <aside class="notes">
+DRAFT - to be rehearsed. Vault UI as user3: dev/ → guestbook/config →
+      Create new version: api-key dev-api-key-1002, Save. Terminal (user3,
+      cheat 5): oc get externalsecret guestbook-api - refreshed within the
+      minute; oc extract ... - 1002. Dev's page (refreshes itself): "API key
+      - file" shows ...1002 after about a minute; "API key - env var" still
+      ...1001. "The file is updated inside the running pod; an environment
+      variable is fixed when the container starts. If your app reads its
+      secret from a file each time it needs it, rotation is free."
+      For apps that only read env vars: Reloader (a small community
+      operator, installed for this demo in dev only). oc annotate
+      deployment/guestbook secret.reloader.stakater.com/reload=guestbook-api.
+      Vault UI: another new version, 1003. oc get pods -w: Reloader rolls
+      the Deployment - a new pod - and both values say 1003.
+      Admin: the same from the CLI, vault_admin kv patch ...=1004, and oc
+      logs deployment/reloader-reloader shows who restarted it.
+      Point: rotation is now a change in one place. With a hand-made Secret
+      it was a change in every cluster, plus restarts.
+      Press DOWN for the backup screenshots.
+    </aside>
+  </section>
+  <section class="backup">
+    <span class="backup-tag">Backup</span><h3>Rotating a secret</h3>
+    <div class="shot-pair">
+      <figure><div class="shot" data-src="images/demo5-rotate-vault.webp" data-caption="Vault UI as user3: creating a new version of dev/guestbook/config with a new api-key"></div><figcaption>1 · A new version in Vault - by the developer, in dev</figcaption></figure>
+      <figure><div class="shot" data-src="images/demo5-rotate-page.webp" data-caption="dev's guestbook: API key file shows the new value, env var still the old one"></div><figcaption>2 · The file follows; the env var waits for a restart</figcaption></figure>
+    </div>
+    <aside class="notes">
+      Left: user3 changes the API key in Vault's dev store - allowed by the
+      developer policy, which covers dev only. Right: a minute later the
+      guestbook in dev shows the new key in the file it reads on every
+      request, while the environment variable keeps the old one until the
+      pod restarts. With Reloader's annotation on the Deployment, the next
+      change restarts the pod automatically.
+    </aside>
+  </section>
+</section>
+
+<!-- Part 6 -->
+<section>
+  <section>
+    <h3>6 · Passwords nobody knows</h3>
+    <p class="subheading">A new database login every few minutes - each one expires</p>
+    <div class="steps">
+      <ol>
+        <li>Per project: a <b>generator</b> - "ask Vault for a database login"</li>
+        <li>It takes over Secret <b>guestbook-db</b> - no change to the app</li>
+        <li>Page: the database user changes every few minutes</li>
+        <li>Vault: one lease per login - dropped when it ends (prod: 10 min)</li>
+      </ol>
+      <div>
+        <p class="cli-label">The same, as code</p>
+<pre><code class="language-yaml">kind: VaultDynamicSecret
+spec:
+  path: database/creds/guestbook-prod
+---
+kind: ExternalSecret
+spec:
+  refreshInterval: 2m
+  target: {name: guestbook-db, creationPolicy: Merge}
+  dataFrom:
+    - sourceRef: {generatorRef: {kind: VaultDynamicSecret, name: guestbook-db}}</code></pre>
+<pre><code class="language-bash">oc create -f guestbook-db-dynamic.yaml
+oc extract secret/guestbook-db -n demo-secrets-prod --to=-</code></pre>
+      </div>
+    </div>
+    <aside class="notes">
+DRAFT - to be rehearsed. "So far Vault kept a password somebody chose.
+      Better: a password nobody chose and nobody knows." Terminal (admin,
+      cheat 6): cat guestbook-db-dynamic.yaml - per project a generator that
+      asks Vault's database engine for a login, and an ExternalSecret that
+      merges it into the existing Secret guestbook-db every 2 minutes. oc
+      create -f ...
+      Prod's page: within a minute or two "Database user" changes from
+      guestbook_prod to v-kubernetes-guestbook-prod-xxxx - and a couple of
+      minutes later to another one. oc get pods -n demo-secrets-prod - same
+      pod, no restart: the app reads the files on every connection.
+      Vault UI (admin): Access → Leases → database/creds/guestbook-prod -
+      one lease per login. Each ends after 10 minutes in prod (1 hour in
+      dev): Vault drops the PostgreSQL user. oc exec ... psql -c '\du' shows
+      the short-lived users with VALID UNTIL.
+      "A leaked password is useless within minutes. And you can revoke all
+      of them at once - lease revoke-prefix - which is what you do on a bad
+      day." The old guestbook_prod password can now be disabled.
+      Press DOWN for the backup screenshots.
+    </aside>
+  </section>
+  <section class="backup">
+    <span class="backup-tag">Backup</span><h3>Passwords nobody knows</h3>
+    <div class="shot-pair">
+      <figure><div class="shot" data-src="images/demo5-dynamic-page.webp" data-caption="prod's guestbook: Database user v-kubernetes-guestbook-prod-..., a login created by Vault"></div><figcaption>1 · Logged in as a user Vault created minutes ago</figcaption></figure>
+      <figure><div class="shot" data-src="images/demo5-dynamic-leases.webp" data-caption="Vault UI, Access, Leases: database/creds/guestbook-prod with several leases and their expiry"></div><figcaption>2 · One lease per login - each one expires</figcaption></figure>
+    </div>
+    <aside class="notes">
+      Left: the prod guestbook, now logged in to PostgreSQL with a user that
+      Vault created a few minutes ago. Every two minutes External Secrets
+      asks for a new one and the app picks it up from its mounted file,
+      without a restart. Right: Vault's leases - one per login handed out.
+      When a lease ends, Vault removes the database user, so a leaked
+      password stops working on its own.
+    </aside>
+  </section>
+</section>
+
+<!-- Part 7 -->
+<section>
+  <section>
+    <h3>7 · Certificates that renew themselves</h3>
+    <p class="subheading">Vault is the CA, cert-manager asks, the router serves</p>
+    <div class="steps">
+      <ol>
+        <li>An <b>Issuer</b>: Vault's PKI engine, logged in as a service account</li>
+        <li>A <b>Certificate</b> for prod's guestbook - 1 hour, renewed at 55 min left</li>
+        <li>The Route uses the Secret: <b>externalCertificate</b></li>
+        <li>Browser: issued by <b>Demo Vault CA</b>; a new one every ~5 min</li>
+      </ol>
+      <div>
+        <svg class="mini diagram" viewBox="0 0 640 200" aria-label="cert-manager asks Vault's PKI engine to sign a certificate, writes it to a Secret, and the router serves it; before it expires cert-manager repeats this">
+          <use href="#i-vault" x="0" y="50" width="90" height="90"/>
+          <text class="dg-small" x="45" y="170">signs</text>
+          <path class="dg-line" d="M200,95 H100" marker-end="url(#dg-arrow)"/>
+          <use href="#i-task" x="205" y="50" width="90" height="90"/>
+          <text class="dg-small" x="250" y="170">cert-manager</text>
+          <path class="dg-line" d="M300,95 H370" marker-end="url(#dg-arrow)"/>
+          <use href="#i-cert" x="375" y="50" width="90" height="90"/>
+          <text class="dg-small" x="420" y="170">Secret</text>
+          <path class="dg-line" d="M470,95 H540" marker-end="url(#dg-arrow)"/>
+          <use href="#i-router" x="545" y="50" width="90" height="90"/>
+          <text class="dg-small" x="590" y="170">router</text>
+        </svg>
+        <p class="cli-label">The same, as code</p>
+<pre><code class="language-bash">sed "s/APPS_DOMAIN/$APPS/" guestbook-tls.yaml \
+  | oc create -n demo-secrets-prod -f -
+oc get certificate guestbook-tls -n demo-secrets-prod
+oc patch route guestbook -n demo-secrets-prod \
+  --type=merge --patch-file=guestbook-route-tls.patch.yaml
+curl -skv $GB_PROD/healthz 2>&amp;1 | grep -E 'issuer:|expire'</code></pre>
+      </div>
+    </div>
+    <aside class="notes">
+DRAFT - to be rehearsed. "Certificates are secrets with a deadline. The
+      outage nobody forgets is the expired certificate." Terminal (admin,
+      cheat 7): cat guestbook-tls.yaml - a service account cert-manager logs
+      in to Vault as (only allowed to sign with pki/sign/guestbook), an
+      Issuer that points at Vault's PKI engine, and a Certificate for prod's
+      host name: valid one hour - cert-manager's minimum - renewed when 55
+      minutes are left, so about every five minutes. "In real life: 90
+      days, renewed at 30 - the point is that nobody does it by hand."
+      Create it (the sed fills in the cluster's domain); oc get certificate -
+      READY True. Console: Secret guestbook-tls (tls.crt, tls.key).
+      oc patch route ... externalCertificate - the router reads the
+      certificate from the Secret (a Role lets it read just this one).
+      Browser: prod's guestbook, padlock → certificate: issued by Demo Vault
+      CA (not trusted by the browser: it's our private CA - distribute its
+      certificate like any internal CA). The page's "TLS certificate" line
+      shows the mounted copy's expiry. A few minutes later: oc get
+      certificaterequests - another one; the page shows a later expiry,
+      the Route never changed.
+      Press DOWN for the backup screenshots.
+    </aside>
+  </section>
+  <section class="backup">
+    <span class="backup-tag">Backup</span><h3>Certificates that renew themselves</h3>
+    <div class="shot-pair">
+      <figure><div class="shot" data-src="images/demo5-tls-certificate.webp" data-caption="Console, Certificate guestbook-tls in demo-secrets-prod: Ready, renewal time a few minutes away"></div><figcaption>1 · cert-manager keeps the certificate current</figcaption></figure>
+      <figure><div class="shot" data-src="images/demo5-tls-browser.webp" data-caption="Browser certificate viewer for prod's guestbook: issued by Demo Vault CA"></div><figcaption>2 · Served by the router, issued by Vault</figcaption></figure>
+    </div>
+    <aside class="notes">
+      Left: the Certificate object - cert-manager requested it from Vault's
+      PKI engine and renews it well before it expires. Right: the browser
+      shows the guestbook's certificate, issued by the demo's private CA in
+      Vault. The Route refers to the Secret, so each renewal is picked up
+      by the router without touching the Route.
+    </aside>
+  </section>
+</section>
+
+<!-- ================================================================ TROUBLESHOOTING -->
+<section>
+  <h2>When a secret doesn't arrive</h2>
+  <p class="subheading">Follow the chain: ExternalSecret, SecretStore, the manager's log</p>
+  <div class="steps">
+    <ol>
+      <li>The <b>ExternalSecret</b>'s status and events</li>
+      <li>The <b>SecretStore</b>: Valid? It shows login problems</li>
+      <li>Vault: <b>403</b> = policy, "invalid role" = login role</li>
+      <li>Value changed, app didn't: <b>env var</b>? Restart it</li>
+      <li>Vault restarted? It's <b>sealed</b></li>
+    </ol>
+    <div>
+      <p class="cli-label">First looks</p>
+<pre><code class="language-bash">oc get externalsecrets,secretstores
+oc describe externalsecret &lt;name&gt; | tail
+oc get secret &lt;name&gt; -o yaml | grep -A3 ownerRef
+oc logs -n external-secrets \
+  deployment/external-secrets | grep &lt;name&gt;
+vault status                  # Sealed?
+vault policy read &lt;policy&gt;
+vault read auth/kubernetes/role/&lt;role&gt;
+oc get certificate,certificaterequest
+oc describe certificate &lt;name&gt; | tail</code></pre>
+    </div>
+  </div>
+  <aside class="notes">
+    A short checklist, built from what we saw today. Start at the
+    ExternalSecret: its status says SecretSynced or SecretSyncedError, and
+    its events carry the manager's answer. If every ExternalSecret in a
+    project fails, look at the SecretStore - it shows whether the operator
+    could log in at all. From Vault, a 403 means the login worked but the
+    policy doesn't cover that path; "invalid role" or "service account name
+    not authorized" means the login role doesn't match the project or
+    service account.
+
+    If the Secret has the new value but the app doesn't, it reads an env
+    var: restart it, or add Reloader's annotation. If everything stops at
+    once after a Vault restart, Vault is sealed - that's what auto-unseal
+    is for. For certificates, the Certificate and CertificateRequest
+    objects say what cert-manager asked for and what the issuer answered.
+  </aside>
+</section>
+
+<!-- ================================================================ WRAP-UP -->
+<section>
+  <h2>What we just did</h2>
+  <p class="subheading">The plan from the start - in OpenShift terms</p>
+  <ul>
+    <li>Secret vs ConfigMap; RBAC on Secrets; base64 is not encryption</li>
+    <li>A hand-made Secret: readable by every editor, in Git, never rotated</li>
+    <li>HashiCorp Vault, configured as code with Vault Config Operator</li>
+    <li>SecretStore and ExternalSecret per project - one file, three environments</li>
+    <li>Rotation: mounted files follow, env vars need a restart (Reloader)</li>
+    <li>Dynamic database credentials: VaultDynamicSecret, leases that expire</li>
+    <li>cert-manager with Vault's PKI; Route <code>externalCertificate</code></li>
+  </ul>
+  <aside class="notes">
+    The same points as "What we will cover today", with the names you saw
+    on screen. Secrets and ConfigMaps look alike but have different rules;
+    the view role can't read Secrets, editors can, and base64 protects
+    nothing. A hand-made Secret works, but it's readable, copied and never
+    rotated. A secret manager - Vault today - keeps the values; its
+    configuration can itself be code. Each project gets a SecretStore - its
+    own login - and the same ExternalSecret file gives each environment its
+    own values. Rotation happens in the manager; files in a pod follow,
+    environment variables need a restart, which Reloader automates.
+    Database credentials can be created on demand and expire. And
+    cert-manager with Vault's PKI keeps certificates renewed, served
+    straight from a Secret by the router.
+
+    Two recommendations to take home: switch on etcd encryption, and never
+    commit a Secret's YAML - commit the reference.
+  </aside>
+</section>
+
+<!-- ================================================================ Q&A -->
+<section class="no-chrome qa">
+  <h1>Q&amp;A</h1>
+  <div class="banner"></div>
+  <p class="thanks">Thank you for attending - let's talk</p>
+  <ul class="discuss">
+    <li>Was this useful?</li>
+    <li>Is the format right?</li>
+    <li>What would you like to see next?</li>
+  </ul>
+  <p class="slides-url">The slides, commands included:<br><a href="https://redhat-na-ssa.github.io/user-group/demo5-secrets/" target="_blank">redhat-na-ssa.github.io/user-group/demo5-secrets</a></p>
+  <figure class="qr-box">
+    <div class="qr" data-url="https://redhat-na-ssa.github.io/user-group/demo5-secrets/"></div>
+    <figcaption>Presentation source</figcaption>
+  </figure>
+  <aside class="notes">
+    Open the floor: questions first, then the prompts on the slide. Secret
+    questions tend to be site-specific - which manager is already in use
+    (Vault, CyberArk, a cloud one), who owns it, how applications are
+    onboarded today, whether etcd encryption is on. Note them as
+    candidates for an architecture review: a secrets model for the
+    clusters - which manager, which pattern, who may write what per
+    environment - is a natural one.
+
+    Write everything down in the follow-up app - open it from your own
+    bookmark in a separate tab; it is not linked from the deck. Finally,
+    point at the QR code: the deck, with the concept slides, backup
+    screenshots and commands, stays online.
+  </aside>
+</section>
+
+</div></div>
+<script src="../reveal/reveal.js"></script>
+<script src="../reveal/plugin/notes.js"></script>
+<script src="../reveal/plugin/highlight.js"></script>
+<script src="../lib/qrcode.js"></script>
+<script src="../common/deck.js"></script>
+<script>Deck.init();</script>
+</body>
+</html>

@@ -226,6 +226,22 @@
     <path d="M38,70 C38,54 70,54 70,70" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
   </symbol>
 
+  <!-- a safe: a secret manager (Vault) -->
+  <symbol id="i-vault" viewBox="0 0 100 100">
+    <rect x="10" y="12" width="80" height="72" rx="6" fill="none" stroke="currentColor" stroke-width="5"/>
+    <circle cx="50" cy="48" r="17" fill="none" stroke="currentColor" stroke-width="5"/>
+    <path d="M50,31 V38 M50,58 V65 M33,48 H40 M60,48 H67" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+    <path d="M22,84 V92 M78,84 V92" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>
+  </symbol>
+
+  <!-- a certificate with a seal: TLS -->
+  <symbol id="i-cert" viewBox="0 0 100 100">
+    <rect x="8" y="14" width="84" height="58" rx="5" fill="none" stroke="currentColor" stroke-width="5"/>
+    <path d="M20,30 H62 M20,44 H52" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="72" cy="58" r="12" fill="none" stroke="currentColor" stroke-width="5"/>
+    <path d="M65,68 L60,90 L72,82 L84,90 L79,68" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/>
+  </symbol>
+
   <!-- update / upgrade: two circular arrows -->
   <symbol id="i-update" viewBox="0 0 100 100">
     <path d="M82,40 A34,34 0 0 0 20,34 M18,60 A34,34 0 0 0 80,66" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>

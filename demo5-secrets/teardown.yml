@@ -1,0 +1,181 @@
+# Demo 5 - External secret management: remove everything the demo created,
+# and check that nothing is left. The order matters:
+#   1. Vault Config Operator objects first. Their finalizers remove each
+#      setting from Vault, so Vault must still be running (and unsealed): if
+#      Vault went first they would hang, and so would the project.
+#   2. Helm releases: Reloader, then Vault (removes the chart's
+#      ClusterRoleBinding).
+#   3. The projects - with them Vault's PVC (Helm leaves StatefulSet PVCs),
+#      PostgreSQL, the chart repository, everything made live.
+#   4. ExternalSecretsConfig "cluster" - only if setup created it.
+#   5. The Gitea repo ocpdemo/<GUESTBOOK_REPO>.
+#   6. Leftover check: fails if anything of the demo's is still there.
+# Shared operators (Vault Config Operator, External Secrets, cert-manager)
+# stay installed.
+#
+#   .venv/bin/ansible-playbook demo5-secrets/teardown.yml
+- name: Demo 5 - teardown
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../common/vars.yml
+  vars:
+    vco_kinds: [UserpassAuthEngineUser, AuthEngineMount, KubernetesAuthEngineRole, Policy, PKISecretEngineRole,
+                PKISecretEngineConfig, DatabaseSecretEngineRole, DatabaseSecretEngineConfig, SecretEngineMount]
+  tasks:
+    - name: Settings
+      ansible.builtin.include_tasks: tasks/settings.yml
+
+    # ------------------------------------------------------------ 1. Vault's configuration objects
+    - name: Vault - pod
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Pod
+        namespace: "{{ vault_ns }}"
+        name: vault-0
+      register: vault_pod
+
+    - name: Vault - unseal (the finalizers need it)
+      ansible.builtin.include_tasks: tasks/vault-unseal.yml
+      when: vault_pod.resources | length > 0
+
+    # All of them, labelled or not: Part 3's file has no demo label.
+    # Reverse order of creation: roles before engines, engines last.
+    - name: Remove the Vault Config Operator objects
+      kubernetes.core.k8s:
+        state: absent
+        api_version: redhatcop.redhat.io/v1alpha1
+        kind: "{{ item }}"
+        namespace: "{{ vault_ns }}"
+        delete_all: true
+        wait: true
+        wait_timeout: 120
+      loop: "{{ vco_kinds }}"
+      register: vco_delete
+      ignore_errors: true
+
+    # Only if the above timed out (Vault unreachable): drop the finalizers so
+    # the project can go. The settings then die with Vault's PVC anyway.
+    - name: Vault Config Operator objects still there?
+      kubernetes.core.k8s_info:
+        api_version: redhatcop.redhat.io/v1alpha1
+        kind: "{{ item }}"
+        namespace: "{{ vault_ns }}"
+      loop: "{{ vco_kinds }}"
+      register: vco_left
+
+    - name: Remove their finalizers (Vault couldn't be reached)
+      kubernetes.core.k8s:
+        state: patched
+        api_version: redhatcop.redhat.io/v1alpha1
+        kind: "{{ item.kind }}"
+        namespace: "{{ vault_ns }}"
+        name: "{{ item.metadata.name }}"
+        definition:
+          metadata:
+            finalizers: []
+      loop: "{{ vco_left.results | map(attribute='resources') | flatten }}"
+      loop_control:
+        label: "{{ item.kind }}/{{ item.metadata.name }}"
+
+    # ------------------------------------------------------------ 2. Helm releases
+    - name: Helm release reloader
+      kubernetes.core.helm:
+        name: reloader
+        release_namespace: demo-secrets-dev
+        state: absent
+        wait: true
+
+    - name: Helm release vault
+      kubernetes.core.helm:
+        name: vault
+        release_namespace: "{{ vault_ns }}"
+        state: absent
+        wait: true
+
+    # ------------------------------------------------------------ 3. Projects
+    - name: Remove the projects
+      kubernetes.core.k8s:
+        state: absent
+        api_version: v1
+        kind: Namespace
+        name: "{{ item }}"
+        wait: true
+        wait_timeout: 600
+      loop: "{{ environments | map(attribute='ns') | list + [vault_ns] }}"
+
+    # ------------------------------------------------------------ 4. External Secrets operand
+    - name: External Secrets - ExternalSecretsConfig
+      kubernetes.core.k8s_info:
+        api_version: operator.openshift.io/v1alpha1
+        kind: ExternalSecretsConfig
+        name: cluster
+      register: esc
+
+    - name: External Secrets - stop it (only if this demo started it)
+      kubernetes.core.k8s:
+        state: absent
+        api_version: operator.openshift.io/v1alpha1
+        kind: ExternalSecretsConfig
+        name: cluster
+        wait: true
+      when: >-
+        esc.resources | length > 0 and
+        (esc.resources[0].metadata.annotations | default({})).get('demo5-secrets/created-by-demo') == 'true'
+
+    # ------------------------------------------------------------ 5. Gitea
+    - name: Gitea repo {{ gitea_org }}/{{ guestbook_repo }}
+      ansible.builtin.uri:
+        url: "{{ gitea_url }}/api/v1/repos/{{ gitea_org }}/{{ guestbook_repo }}"
+        method: DELETE
+        user: "{{ gitea_user }}"
+        password: "{{ gitea_password }}"
+        force_basic_auth: true
+        validate_certs: false
+        status_code: [204, 404]
+
+    # ------------------------------------------------------------ 6. Leftover check
+    - name: Look for leftovers
+      kubernetes.core.k8s_info:
+        api_version: "{{ item.api }}"
+        kind: "{{ item.kind }}"
+        label_selectors: "{{ item.labels | default(omit) }}"
+      loop:
+        - {key: namespaces, api: v1, kind: Namespace, labels: [app.kubernetes.io/part-of=demo5-secrets]}
+        - {key: crb, api: rbac.authorization.k8s.io/v1, kind: ClusterRoleBinding}
+        - {key: cr, api: rbac.authorization.k8s.io/v1, kind: ClusterRole}
+        - {key: mwh, api: admissionregistration.k8s.io/v1, kind: MutatingWebhookConfiguration}
+        - {key: vwh, api: admissionregistration.k8s.io/v1, kind: ValidatingWebhookConfiguration}
+        - {key: chartrepos, api: helm.openshift.io/v1beta1, kind: HelmChartRepository}
+        - {key: esc, api: operator.openshift.io/v1alpha1, kind: ExternalSecretsConfig, labels: [app.kubernetes.io/part-of=demo5-secrets]}
+      loop_control:
+        label: "{{ item.key }}"
+      register: left
+
+    - name: Leftovers
+      vars:
+        found: "{{ dict(left.results | map(attribute='item.key') | zip(left.results | map(attribute='resources'))) }}"
+        # The charts label what they make with the release name
+        from_charts: >-
+          {% set names = [] %}
+          {% for o in found.crb + found.cr + found.mwh + found.vwh %}
+          {%   if (o.metadata.labels | default({})).get('app.kubernetes.io/instance') in ['vault', 'reloader'] %}
+          {%     set _ = names.append(o.metadata.name) %}
+          {%   endif %}
+          {% endfor %}
+          {{ names }}
+      ansible.builtin.set_fact:
+        leftovers: >-
+          {{ found.namespaces | map(attribute='metadata.name') | map('regex_replace', '^', 'namespace/') | list
+             + from_charts
+             + (found.crb + found.cr + found.mwh + found.vwh) | map(attribute='metadata.name')
+                 | select('match', '^(vault|reloader)') | reject('in', from_charts) | list
+             + found.chartrepos | map(attribute='metadata.name') | select('match', '.*hashicorp.*') | list
+             + found.esc | map(attribute='metadata.name') | map('regex_replace', '^', 'externalsecretsconfig/') | list }}
+
+    - name: Nothing left
+      ansible.builtin.assert:
+        that: leftovers | length == 0
+        fail_msg: "Left on the cluster: {{ leftovers | join(', ') }}"
+        success_msg: "Demo 5 removed - nothing left on the cluster"

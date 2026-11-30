@@ -1,0 +1,39 @@
+# "The old way": Secret guestbook-db in an environment's project, holding the
+# long-lived database login guestbook_<env> - a copy of the one kept in
+# {{ vault_ns }} (Secret guestbook-static-<env>, the "DBA's copy"; Part 6
+# overwrites guestbook-db, reset.yml puts this back). Loop var: env.
+# db_force=false (setup): only when missing; true (reset): replace.
+- name: Static login guestbook_{{ env.name }} - the DBA's copy
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Secret
+    namespace: "{{ vault_ns }}"
+    name: "guestbook-static-{{ env.name }}"
+  register: static_login
+  no_log: true
+
+- name: Secret guestbook-db in {{ env.ns }} - present?
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Secret
+    namespace: "{{ env.ns }}"
+    name: guestbook-db
+  register: env_db_secret
+  no_log: true
+
+# Replace (force): drops what Part 6's ExternalSecret merged in, and its
+# managed-fields; the Secret keeps its name, so the mounted files follow
+- name: Secret guestbook-db in {{ env.ns }}
+  kubernetes.core.k8s:
+    force: true
+    definition:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: guestbook-db
+        namespace: "{{ env.ns }}"
+        labels: "{{ demo_label | combine({'app': 'guestbook'}) }}"
+      type: Opaque
+      data: "{{ static_login.resources[0].data }}"
+  when: db_force | default(false) or env_db_secret.resources | length == 0
+  no_log: true

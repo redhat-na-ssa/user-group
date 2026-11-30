@@ -1,0 +1,42 @@
+# Settings for every demo 5 playbook, read from demo.env - the one place they
+# are kept (common/workspace.sh reads the same file)
+- name: Settings from demo.env
+  ansible.builtin.shell: |
+    set -eu
+    source "{{ playbook_dir }}/demo.env"
+    jq -n --arg ns "$NS" --arg admin_user "$ADMIN_USER" --arg edit_user "$EDIT_USER" \
+      --arg view_user "$VIEW_USER" --arg vault_ns "$VAULT_NS" --arg envs "$ENVS" \
+      --arg vault_chart_repo "$VAULT_CHART_REPO" --arg vault_chart_version "$VAULT_CHART_VERSION" \
+      --arg reloader_chart_repo "$RELOADER_CHART_REPO" --arg reloader_chart_version "$RELOADER_CHART_VERSION" \
+      --arg guestbook_repo "$GUESTBOOK_REPO" --arg vault_dev_password "$VAULT_DEV_PASSWORD" '$ARGS.named'
+  args:
+    executable: /bin/bash
+  register: demo_env
+  changed_when: false
+
+- name: Use the settings
+  ansible.builtin.set_fact:
+    "{{ item.key }}": "{{ item.value }}"
+  loop: "{{ demo_env.stdout | from_json | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+# One entry per environment: its project, banner colour and how strict it is.
+# Dev: values refresh fast and developers may change them; prod: only the
+# admin writes, database logins live shorter.
+- name: Environments
+  ansible.builtin.set_fact:
+    environments: "{{ envs.split() | map('extract', env_settings) | list }}"
+    vault_addr: "http://vault.{{ vault_ns }}.svc:8200"
+    demo_label: {app.kubernetes.io/part-of: demo5-secrets}
+  vars:
+    env_settings:
+      dev:  {name: dev,  ns: demo-secrets-dev,  color: "#3e8635", refresh: 30s, db_ttl: 1h,  db_refresh: 2m}
+      test: {name: test, ns: demo-secrets-test, color: "#f0ab00", refresh: 1m,  db_ttl: 30m, db_refresh: 2m}
+      prod: {name: prod, ns: demo-secrets-prod, color: "#c9190b", refresh: 1m,  db_ttl: 10m, db_refresh: 2m}
+
+- name: Check the cluster connection (cluster admin needed)
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Node
+  register: nodes

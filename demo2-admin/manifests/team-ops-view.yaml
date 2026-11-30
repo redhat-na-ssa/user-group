@@ -1,5 +1,5 @@
-# Part 3 (admin): operations may look at everything in the project - the same
-# as the "Add access" form in the console did for team-dev, as code.
+# Part 4 (admin): operations may look at everything in the project - the same
+# as the console's Create binding form did for team-dev (team-dev-edit), as code.
 #   oc create -f team-ops-view.yaml
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

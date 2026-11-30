@@ -21,7 +21,7 @@ The decks are published on GitHub Pages:
 | 2 - OpenShift admin: identity and access (LDAP identity provider and password policy, group sync, RBAC per project and cluster-wide, custom roles, service accounts and SCCs; updates, operators and monitoring in brief) | [demo2-admin/](demo2-admin/) | Scaffold (concept slides done; demo parts and automation drafted, not yet run) |
 | 3 - Resource management (requests and limits, quotas, overcommit, right-sizing) | [demo3-resources/](demo3-resources/) | Ready |
 | 4 - OpenShift storage (PV/PVC, CSI, ODF, snapshots, OADP) | [demo4-storage/](demo4-storage/) | In progress |
-| 5 - External secret management (HashiCorp Vault) | - | Planned |
+| 5 - External secret management (HashiCorp Vault: Secret vs ConfigMap, External Secrets per environment, rotation with and without restarts, dynamic database credentials, certificates from Vault with cert-manager) | [demo5-secrets/](demo5-secrets/) | Scaffold (concept slides done; demo parts and automation drafted, not yet run) |
 | 6 - OpenShift networking for containers and VMs (OVN-Kubernetes, Multus/NAD, CNI plugins, UDN/CUDN, NMState, VM networking) | [demo6-networking/](demo6-networking/) | Scaffold (concept and CNI plugin slides done; demo parts and automation drafted, not yet run) |
 
 ## Repository layout
@@ -117,6 +117,15 @@ Each demo's own README or `DEMO-SCRIPT.md` has the details. In short:
 .venv/bin/ansible-playbook demo4-storage/verify.yml
 .venv/bin/ansible-playbook demo4-storage/reset.yml
 .venv/bin/ansible-playbook demo4-storage/teardown.yml
+
+# Demo 5 (Ansible, scaffold - not yet run end to end). Needs the helm CLI.
+# Installs Vault and Reloader (Helm) in the demo's projects; starts the
+# External Secrets operator's controller if it isn't running (teardown stops
+# it again only in that case). teardown.yml ends with a leftover check.
+.venv/bin/ansible-playbook demo5-secrets/setup.yml
+.venv/bin/ansible-playbook demo5-secrets/verify.yml
+.venv/bin/ansible-playbook demo5-secrets/reset.yml
+.venv/bin/ansible-playbook demo5-secrets/teardown.yml
 
 # Demo 6 (Ansible, scaffold - not yet run end to end)
 .venv/bin/ansible-playbook demo6-networking/setup.yml

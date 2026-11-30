@@ -1,0 +1,165 @@
+# Demo 5 - External secret management: is everything ready to present?
+# Changes nothing (it does not unseal Vault: reset.yml does).
+#
+#   .venv/bin/ansible-playbook demo5-secrets/verify.yml
+#
+# Ends with "All good - ready to present Demo 5", or the list of problems.
+- name: Demo 5 - verify
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../common/vars.yml
+  tasks:
+    - name: Settings
+      ansible.builtin.include_tasks: tasks/settings.yml
+
+    - name: Vault - root token
+      ansible.builtin.include_tasks: tasks/vault-token.yml
+
+    - name: Read the cluster state
+      kubernetes.core.k8s_info:
+        api_version: "{{ item.api }}"
+        kind: "{{ item.kind }}"
+        namespace: "{{ item.ns | default(omit) }}"
+        name: "{{ item.name | default(omit) }}"
+        label_selectors: "{{ item.labels | default(omit) }}"
+      loop:
+        - {key: eso_pods, api: v1, kind: Pod, labels: [app.kubernetes.io/name=external-secrets]}
+        - {key: cm_pods, api: v1, kind: Pod, ns: cert-manager}
+        - {key: helm_vault, api: v1, kind: Secret, ns: "{{ vault_ns }}", labels: [owner=helm, name=vault, status=deployed]}
+        - {key: helm_reloader, api: v1, kind: Secret, ns: demo-secrets-dev, labels: [owner=helm, name=reloader, status=deployed]}
+        - {key: reloader, api: apps/v1, kind: Deployment, ns: demo-secrets-dev, labels: [app.kubernetes.io/instance=reloader]}
+        - {key: chartrepo, api: helm.openshift.io/v1beta1, kind: ProjectHelmChartRepository, ns: "{{ vault_ns }}", name: hashicorp}
+        - {key: postgresql, api: apps/v1, kind: Deployment, ns: "{{ vault_ns }}", name: postgresql}
+        - {key: vco_policies, api: redhatcop.redhat.io/v1alpha1, kind: Policy, ns: "{{ vault_ns }}"}
+        - {key: vco_roles, api: redhatcop.redhat.io/v1alpha1, kind: KubernetesAuthEngineRole, ns: "{{ vault_ns }}"}
+        - {key: vco_mounts, api: redhatcop.redhat.io/v1alpha1, kind: SecretEngineMount, ns: "{{ vault_ns }}"}
+        - {key: vco_db, api: redhatcop.redhat.io/v1alpha1, kind: DatabaseSecretEngineRole, ns: "{{ vault_ns }}"}
+        - {key: vco_pki, api: redhatcop.redhat.io/v1alpha1, kind: PKISecretEngineRole, ns: "{{ vault_ns }}"}
+        - {key: vco_users, api: redhatcop.redhat.io/v1alpha1, kind: UserpassAuthEngineUser, ns: "{{ vault_ns }}"}
+        - {key: deployments, api: apps/v1, kind: Deployment, labels: [app=guestbook]}
+        - {key: externalsecrets, api: external-secrets.io/v1, kind: ExternalSecret}
+        - {key: secretstores, api: external-secrets.io/v1, kind: SecretStore}
+        - {key: generators, api: generators.external-secrets.io/v1alpha1, kind: VaultDynamicSecret}
+        - {key: certificates, api: cert-manager.io/v1, kind: Certificate}
+        - {key: routes, api: route.openshift.io/v1, kind: Route, labels: [app=guestbook]}
+        - {key: secrets, api: v1, kind: Secret, labels: [app=guestbook]}
+        - {key: api_secrets, api: v1, kind: Secret}
+      loop_control:
+        label: "{{ item.key }}"
+      register: reads
+
+    - name: Index the results
+      ansible.builtin.set_fact:
+        st: "{{ dict(reads.results | map(attribute='item.key') | zip(reads.results | map(attribute='resources'))) }}"
+        demo_ns: "{{ environments | map(attribute='ns') | list }}"
+
+    - name: Vault - seal status
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/sys/seal-status"
+        validate_certs: false
+      register: seal
+      failed_when: false
+
+    - name: Vault - starting values
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/{{ item.name }}/data/guestbook/config"
+        headers: {X-Vault-Token: "{{ vault_token }}"}
+        validate_certs: false
+      loop: "{{ environments }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: kv
+      failed_when: false
+      no_log: true
+
+    - name: Vault - {{ edit_user }} can log in (userpass)
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/auth/userpass/login/{{ edit_user }}"
+        method: POST
+        body_format: json
+        body: {password: "{{ vault_dev_password }}"}
+        validate_certs: false
+      register: user_login
+      failed_when: false
+      no_log: true
+
+    - name: Guestbooks answer at their Routes
+      ansible.builtin.uri:
+        url: "https://guestbook-{{ item.ns }}.{{ ocp_apps_domain }}/readyz"
+        validate_certs: false
+      loop: "{{ environments }}"
+      loop_control:
+        label: "{{ item.ns }}"
+      register: pages
+      failed_when: false
+
+    - name: Checks
+      vars:
+        not_ready: >-
+          {{ (st.vco_policies + st.vco_roles + st.vco_mounts + st.vco_db + st.vco_pki + st.vco_users)
+             | rejectattr('metadata.name', 'match', 'guestbook-(dev|test|prod)$')
+             | rejectattr('status.conditions', 'defined') | list | length
+           + (st.vco_policies + st.vco_roles + st.vco_mounts + st.vco_db + st.vco_pki + st.vco_users)
+             | selectattr('status.conditions', 'defined')
+             | map(attribute='status.conditions') | map('selectattr', 'type', 'equalto', 'ReconcileSuccessful')
+             | map('selectattr', 'status', 'equalto', 'True') | map('list') | map('length') | select('equalto', 0) | list | length }}
+        gb: "{{ st.deployments | selectattr('metadata.namespace', 'in', demo_ns) | list }}"
+        db_users: >-
+          {{ st.secrets | selectattr('metadata.name', 'equalto', 'guestbook-db') | selectattr('metadata.namespace', 'in', demo_ns)
+             | map(attribute='data.username') | map('b64decode') | sort | list }}
+        live_left: >-
+          {{ (st.externalsecrets + st.secretstores + st.generators + st.certificates)
+               | selectattr('metadata.namespace', 'in', demo_ns) | list | length
+             + st.api_secrets | selectattr('metadata.namespace', 'in', demo_ns)
+               | selectattr('metadata.name', 'in', ['guestbook-api', 'guestbook-tls', 'peek-prod']) | list | length
+             + st.vco_policies | selectattr('metadata.name', 'match', 'guestbook-(dev|test|prod)$') | list | length
+             + st.vco_roles | selectattr('metadata.name', 'match', 'guestbook-(dev|test|prod)$') | list | length }}
+      ansible.builtin.set_fact:
+        checks:
+          - name: "External Secrets controller running"
+            ok: "{{ st.eso_pods | selectattr('status.phase', 'equalto', 'Running') | list | length > 0 }}"
+          - name: "cert-manager running"
+            ok: "{{ st.cm_pods | selectattr('status.phase', 'equalto', 'Running') | list | length >= 3 }}"
+          - name: "Vault: Helm release deployed, chart repository in {{ vault_ns }}'s catalog"
+            ok: "{{ st.helm_vault | length > 0 and st.chartrepo | length == 1 }}"
+          - name: "Vault unsealed, UI at {{ vault_url }} (sealed? run reset.yml)"
+            ok: "{{ (seal.json | default({})).get('sealed') == false }}"
+          - name: "Vault configuration applied by Vault Config Operator (KV stores, database, PKI, userpass)"
+            ok: "{{ st.vco_mounts | length >= 5 and not_ready | int == 0 }}"
+          - name: "Vault: starting values in {{ envs }} (guestbook/config)"
+            ok: >-
+              {{ kv.results | selectattr('status', 'equalto', 200) | list | length == environments | length
+                 and kv.results | map(attribute='json.data.data.api-key', default='') | list
+                     == environments | map(attribute='name') | map('regex_replace', '$', '-api-key-1001') | list }}
+          - name: "Vault: {{ edit_user }} can log in (userpass, dev values only)"
+            ok: "{{ user_login.status | default(0) == 200 }}"
+          - name: "PostgreSQL running in {{ vault_ns }}"
+            ok: "{{ st.postgresql | length == 1 and (st.postgresql[0].status.availableReplicas | default(0)) == 1 }}"
+          - name: "Guestbooks: one pod each, answering, logged in the old way (guestbook_<env>)"
+            ok: >-
+              {{ gb | length == environments | length
+                 and gb | map(attribute='status.availableReplicas', default=0) | select('equalto', 1) | list | length == gb | length
+                 and pages.results | map(attribute='status', default=0) | select('equalto', 200) | list | length == environments | length
+                 and db_users == environments | map(attribute='name') | map('regex_replace', '^', 'guestbook_') | sort | list }}
+          - name: "Guestbooks: no Reloader annotation, no API_KEY from the console, router's default certificate"
+            ok: >-
+              {{ gb | map(attribute='metadata.annotations', default={}) | map('dict2items') | flatten
+                   | selectattr('key', 'match', '.*reloader') | list | length == 0
+                 and st.routes | selectattr('metadata.namespace', 'in', demo_ns)
+                   | selectattr('spec.tls.externalCertificate', 'defined') | list | length == 0 }}
+          - name: "Nothing left from a previous run (ExternalSecrets, SecretStores, generators, certificates, guestbook-api, Part 3 policies)"
+            ok: "{{ live_left | int == 0 }}"
+          - name: "Reloader running in demo-secrets-dev (Helm release)"
+            ok: "{{ st.helm_reloader | length > 0 and st.reloader | length == 1 and (st.reloader[0].status.availableReplicas | default(0)) == 1 }}"
+
+    - name: Results
+      ansible.builtin.debug:
+        msg: "{{ checks | map(attribute='ok') | map('ternary', 'ok     ', 'FAILED ') | zip(checks | map(attribute='name')) | map('join') | list }}"
+
+    - name: Verdict
+      ansible.builtin.assert:
+        that: checks | rejectattr('ok') | list | length == 0
+        fail_msg: "Not ready - fix the FAILED lines above (reset.yml clears a previous run and unseals Vault)"
+        success_msg: "All good - ready to present Demo 5 (run common/workspace.sh demo5-secrets shortly before)"

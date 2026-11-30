@@ -1,0 +1,86 @@
+# Part 3 (admin): who may read what in Vault - as code, applied by Vault
+# Config Operator. Per environment: a policy (read that environment's
+# guestbook values and database logins, nothing else) and a Kubernetes login
+# role (only service account guestbook-vault in that environment's project).
+#   oc create -f vault-guestbook-access.yaml
+# Then look in the Vault UI: Policies, and Access -> kubernetes -> Roles.
+apiVersion: redhatcop.redhat.io/v1alpha1
+kind: Policy
+metadata:
+  name: guestbook-dev
+  namespace: demo-vault
+spec:
+  authentication: {path: kubernetes, role: vault-admin, serviceAccount: {name: vault-admin}}
+  connection: {address: "http://vault.demo-vault.svc:8200"}
+  type: acl
+  policy: |
+    path "dev/data/guestbook/*"         { capabilities = ["read"] }
+    path "database/creds/guestbook-dev" { capabilities = ["read"] }
+---
+apiVersion: redhatcop.redhat.io/v1alpha1
+kind: KubernetesAuthEngineRole
+metadata:
+  name: guestbook-dev
+  namespace: demo-vault
+spec:
+  authentication: {path: kubernetes, role: vault-admin, serviceAccount: {name: vault-admin}}
+  connection: {address: "http://vault.demo-vault.svc:8200"}
+  path: kubernetes
+  policies: [guestbook-dev]
+  targetNamespaces: {targetNamespaces: [demo-secrets-dev]}
+  targetServiceAccounts: [guestbook-vault]
+  tokenTTL: 600
+---
+apiVersion: redhatcop.redhat.io/v1alpha1
+kind: Policy
+metadata:
+  name: guestbook-test
+  namespace: demo-vault
+spec:
+  authentication: {path: kubernetes, role: vault-admin, serviceAccount: {name: vault-admin}}
+  connection: {address: "http://vault.demo-vault.svc:8200"}
+  type: acl
+  policy: |
+    path "test/data/guestbook/*"         { capabilities = ["read"] }
+    path "database/creds/guestbook-test" { capabilities = ["read"] }
+---
+apiVersion: redhatcop.redhat.io/v1alpha1
+kind: KubernetesAuthEngineRole
+metadata:
+  name: guestbook-test
+  namespace: demo-vault
+spec:
+  authentication: {path: kubernetes, role: vault-admin, serviceAccount: {name: vault-admin}}
+  connection: {address: "http://vault.demo-vault.svc:8200"}
+  path: kubernetes
+  policies: [guestbook-test]
+  targetNamespaces: {targetNamespaces: [demo-secrets-test]}
+  targetServiceAccounts: [guestbook-vault]
+  tokenTTL: 600
+---
+apiVersion: redhatcop.redhat.io/v1alpha1
+kind: Policy
+metadata:
+  name: guestbook-prod
+  namespace: demo-vault
+spec:
+  authentication: {path: kubernetes, role: vault-admin, serviceAccount: {name: vault-admin}}
+  connection: {address: "http://vault.demo-vault.svc:8200"}
+  type: acl
+  policy: |
+    path "prod/data/guestbook/*"         { capabilities = ["read"] }
+    path "database/creds/guestbook-prod" { capabilities = ["read"] }
+---
+apiVersion: redhatcop.redhat.io/v1alpha1
+kind: KubernetesAuthEngineRole
+metadata:
+  name: guestbook-prod
+  namespace: demo-vault
+spec:
+  authentication: {path: kubernetes, role: vault-admin, serviceAccount: {name: vault-admin}}
+  connection: {address: "http://vault.demo-vault.svc:8200"}
+  path: kubernetes
+  policies: [guestbook-prod]
+  targetNamespaces: {targetNamespaces: [demo-secrets-prod]}
+  targetServiceAccounts: [guestbook-vault]
+  tokenTTL: 600

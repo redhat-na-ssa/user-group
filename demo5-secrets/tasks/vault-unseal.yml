@@ -1,0 +1,81 @@
+# Vault starts sealed - after the install, and after every restart of its
+# pod. Initialize it once (1 key share: a demo shortcut, real life uses 5
+# keys held by different people, or auto-unseal with a cloud KMS or HSM),
+# keep the key and root token in Secret vault-init, unseal when sealed.
+# Through the Route: the chart's Service publishes not-ready pods, so a
+# sealed Vault answers there too.
+- name: Vault - pod vault-0 running
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Pod
+    namespace: "{{ vault_ns }}"
+    name: vault-0
+  register: vault_pod
+  until: vault_pod.resources | length == 1 and vault_pod.resources[0].status.phase == 'Running'
+  retries: 60
+  delay: 5
+
+- name: Vault - URL
+  ansible.builtin.set_fact:
+    vault_url: "https://vault-{{ vault_ns }}.{{ ocp_apps_domain }}"
+
+- name: Vault - seal status
+  ansible.builtin.uri:
+    url: "{{ vault_url }}/v1/sys/seal-status"
+    validate_certs: false
+  register: seal
+  until: seal.status == 200
+  retries: 24
+  delay: 5
+
+- name: Vault - initialize (once)
+  when: not seal.json.initialized
+  block:
+    - name: Vault - operator init (1 key share)
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/sys/init"
+        method: PUT
+        body_format: json
+        body: {secret_shares: 1, secret_threshold: 1}
+        validate_certs: false
+      register: vault_init
+      no_log: true
+
+    - name: Vault - keep the unseal key and root token in Secret vault-init
+      kubernetes.core.k8s:
+        definition:
+          apiVersion: v1
+          kind: Secret
+          metadata:
+            name: vault-init
+            namespace: "{{ vault_ns }}"
+            labels: "{{ demo_label }}"
+            annotations:
+              description: "DEMO ONLY - never store the unseal key and root token next to Vault"
+          stringData:
+            unseal-key: "{{ vault_init.json['keys_base64'][0] }}"
+            root-token: "{{ vault_init.json.root_token }}"
+      no_log: true
+
+- name: Vault - unseal
+  when: seal.json.sealed
+  block:
+    - name: Vault - the unseal key
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Secret
+        namespace: "{{ vault_ns }}"
+        name: vault-init
+      register: vault_keys
+      no_log: true
+
+    - name: Vault - operator unseal
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/sys/unseal"
+        method: PUT
+        body_format: json
+        body: {key: "{{ vault_keys.resources[0].data['unseal-key'] | b64decode }}"}
+        validate_certs: false
+      register: unseal
+      failed_when: unseal.json.sealed
+      no_log: true

@@ -1,0 +1,10 @@
+# Part 7 (admin, prod): serve the guestbook with the certificate in Secret
+# guestbook-tls instead of the router's default one. When cert-manager
+# renews it, the router picks up the new one - no change to the Route.
+#   oc patch route guestbook -n demo-secrets-prod --type=merge --patch-file=guestbook-route-tls.patch.yaml
+spec:
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+    externalCertificate:
+      name: guestbook-tls

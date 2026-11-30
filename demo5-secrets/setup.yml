@@ -1,0 +1,563 @@
+# Demo 5 - External secret management: prepare the cluster. Safe to re-run.
+#
+#   .venv/bin/ansible-playbook demo5-secrets/setup.yml    (from the repo root)
+#
+# Needs: the helm CLI on this laptop; on the cluster the operators Vault
+# Config Operator, External Secrets Operator for Red Hat OpenShift and
+# cert-manager (installed, shared - not changed, except: if External Secrets
+# has no ExternalSecretsConfig yet, setup creates it and teardown removes it).
+#
+# Creates, all labelled app.kubernetes.io/part-of=demo5-secrets:
+#   demo-vault        Vault (Helm chart, initialized and unsealed), its chart
+#                     repository for the console, PostgreSQL (one database per
+#                     environment), the guestbook image, Vault's configuration
+#                     as Vault Config Operator objects, the starting values
+#   demo-secrets-<env>  (dev, test, prod) the guestbook "the old way": its
+#                     database login in a Secret made by hand
+#   Reloader          (Helm chart) in demo-secrets-dev only, watching only it
+# What the demo adds live (Parts 1, 3-7) is NOT created here. Settings:
+# demo.env. Then run verify.yml.
+- name: Demo 5 - setup
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../common/vars.yml
+  tasks:
+    - name: Settings
+      ansible.builtin.include_tasks: tasks/settings.yml
+
+    # ------------------------------------------------------------ preflight
+    - name: helm CLI on this laptop
+      ansible.builtin.command: helm version --short
+      register: helm_version
+      changed_when: false
+
+    - name: Operators installed (their APIs exist)
+      kubernetes.core.k8s_info:
+        api_version: apiextensions.k8s.io/v1
+        kind: CustomResourceDefinition
+        name: "{{ item }}"
+      loop:
+        - policies.redhatcop.redhat.io                       # Vault Config Operator
+        - externalsecretsconfigs.operator.openshift.io       # External Secrets Operator
+        - certificates.cert-manager.io                       # cert-manager
+      register: crds
+      failed_when: crds.resources | length == 0
+
+    - name: Gitea login
+      ansible.builtin.uri:
+        url: "{{ gitea_url }}/api/v1/user"
+        user: "{{ gitea_user }}"
+        password: "{{ gitea_password }}"
+        force_basic_auth: true
+        validate_certs: false
+
+    # ------------------------------------------------------------ External Secrets operand
+    # The operator is installed cluster-wide, but runs nothing until an
+    # ExternalSecretsConfig "cluster" exists. If there's none, the demo
+    # creates it - and marks it, so teardown removes only its own.
+    - name: External Secrets - ExternalSecretsConfig
+      kubernetes.core.k8s_info:
+        api_version: operator.openshift.io/v1alpha1
+        kind: ExternalSecretsConfig
+        name: cluster
+      register: esc
+
+    - name: External Secrets - start it (marked as the demo's)
+      kubernetes.core.k8s:
+        definition:
+          apiVersion: operator.openshift.io/v1alpha1
+          kind: ExternalSecretsConfig
+          metadata:
+            name: cluster
+            labels: "{{ demo_label }}"
+            annotations:
+              demo5-secrets/created-by-demo: "true"
+          spec: {}
+      when: esc.resources | length == 0
+
+    - name: External Secrets - controller running
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Pod
+        label_selectors: [app.kubernetes.io/name=external-secrets]
+        field_selectors: [status.phase=Running]
+      register: eso_pods
+      until: eso_pods.resources | length > 0
+      retries: 36
+      delay: 5
+
+    # ------------------------------------------------------------ projects
+    - name: Projects
+      kubernetes.core.k8s:
+        definition:
+          apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: "{{ item.ns }}"
+            labels: "{{ demo_label }}"
+            annotations:
+              openshift.io/display-name: "{{ item.display }}"
+              openshift.io/description: "{{ item.description }}"
+              openshift.io/requester: "{{ admin_user }}"
+      loop: "{{ projects | from_yaml }}"
+      vars:
+        projects: |
+          - {ns: "{{ vault_ns }}", display: "Secrets - Vault", description: "HashiCorp Vault, the shared PostgreSQL and the guestbook image"}
+          {% for e in environments %}
+          - {ns: "{{ e.ns }}", display: "Secrets - {{ e.name }}", description: "Guestbook, {{ e.name }} environment (secrets from Vault)"}
+          {% endfor %}
+      loop_control:
+        label: "{{ item.ns }}"
+
+    # admin everywhere; user3 edit in dev, view in test, nothing in prod;
+    # user2 view in dev (sees the app, not its Secrets)
+    - name: Project access
+      kubernetes.core.k8s:
+        namespace: "{{ item.ns }}"
+        definition:
+          apiVersion: rbac.authorization.k8s.io/v1
+          kind: RoleBinding
+          metadata:
+            name: "{{ item.role }}-{{ item.user }}"
+            labels: "{{ demo_label }}"
+          roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: "{{ item.role }}"}
+          subjects:
+            - {apiGroup: rbac.authorization.k8s.io, kind: User, name: "{{ item.user }}"}
+      loop: "{{ access | from_yaml }}"
+      vars:
+        access: |
+          {% for p in [vault_ns] + environments | map(attribute='ns') | list %}
+          - {ns: "{{ p }}", role: admin, user: "{{ admin_user }}"}
+          {% endfor %}
+          - {ns: demo-secrets-dev, role: edit, user: "{{ edit_user }}"}
+          - {ns: demo-secrets-test, role: view, user: "{{ edit_user }}"}
+          - {ns: demo-secrets-dev, role: view, user: "{{ view_user }}"}
+      loop_control:
+        label: "{{ item.ns }}: {{ item.user }} {{ item.role }}"
+
+    # ------------------------------------------------------------ guestbook source and image
+    - name: Gitea repo {{ gitea_org }}/{{ guestbook_repo }}
+      ansible.builtin.uri:
+        url: "{{ gitea_url }}/api/v1/orgs/{{ gitea_org }}/repos"
+        method: POST
+        user: "{{ gitea_user }}"
+        password: "{{ gitea_password }}"
+        force_basic_auth: true
+        body_format: json
+        body: {name: "{{ guestbook_repo }}", description: "Guestbook - demo 5 edition (secrets on the page)", private: false, default_branch: main}
+        status_code: [201, 409]   # 409 = already exists
+        validate_certs: false
+
+    - name: Push demo5-secrets/app to Gitea (commits only when something changed)
+      ansible.builtin.shell: |
+        set -euo pipefail
+        work=$(mktemp -d)
+        trap 'rm -rf "$work"' EXIT
+        url="{{ gitea_url | regex_replace('^https://', 'https://' ~ gitea_user ~ ':' ~ gitea_password ~ '@') }}/{{ gitea_org }}/{{ guestbook_repo }}.git"
+        git -c http.sslVerify=false clone -q "$url" "$work/repo" 2>/dev/null || git init -q "$work/repo"
+        cd "$work/repo"
+        find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+        cp -r "{{ playbook_dir }}/app/." .
+        find . -name __pycache__ -prune -exec rm -rf {} +
+        git checkout -q -B main 2>/dev/null || git checkout -q --orphan main
+        git add -A
+        if git diff --cached --quiet 2>/dev/null && git rev-parse -q --verify HEAD >/dev/null; then
+          echo unchanged
+        else
+          git -c user.name="{{ gitea_user }}" -c user.email="{{ gitea_user }}@example.com" \
+            commit -qm "Update from hyperconverged repo (demo5-secrets/app)"
+          git -c http.sslVerify=false -c credential.helper= push -q "$url" main
+          echo pushed
+        fi
+      args:
+        executable: /bin/bash
+      register: push
+      changed_when: "'pushed' in push.stdout"
+      no_log: true
+
+    - name: Build pipeline and ImageStream
+      kubernetes.core.k8s:
+        namespace: "{{ vault_ns }}"
+        template: "{{ playbook_dir }}/templates/guestbook-build.yaml.j2"
+
+    # The Pipelines operator adds this to a new project a few seconds after
+    # it's created; a build started before then fails at once
+    - name: Service account pipeline
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: ServiceAccount
+        namespace: "{{ vault_ns }}"
+        name: pipeline
+      register: pipeline_sa
+      until: pipeline_sa.resources | length == 1
+      retries: 24
+      delay: 5
+
+    - name: Guestbook image - present?
+      kubernetes.core.k8s_info:
+        api_version: image.openshift.io/v1
+        kind: ImageStreamTag
+        namespace: "{{ vault_ns }}"
+        name: "{{ guestbook_repo }}:latest"
+      register: istag
+
+    - name: Guestbook image - build
+      when: push.changed or istag.resources | length == 0
+      block:
+        - name: Start the build
+          kubernetes.core.k8s:
+            namespace: "{{ vault_ns }}"
+            definition:
+              apiVersion: tekton.dev/v1
+              kind: PipelineRun
+              metadata:
+                generateName: "{{ guestbook_repo }}-build-"
+                labels: "{{ demo_label }}"
+              spec:
+                pipelineRef: {name: "{{ guestbook_repo }}-build"}
+                workspaces:
+                  - name: workspace
+                    volumeClaimTemplate:
+                      spec:
+                        accessModes: [ReadWriteOnce]
+                        resources: {requests: {storage: 1Gi}}
+          register: run
+
+        - name: Wait for the build
+          kubernetes.core.k8s_info:
+            api_version: tekton.dev/v1
+            kind: PipelineRun
+            namespace: "{{ vault_ns }}"
+            name: "{{ run.result.metadata.name }}"
+          register: run_state
+          until: >-
+            run_state.resources | length > 0 and
+            (run_state.resources[0].status.conditions | default([]) | selectattr('type', 'equalto', 'Succeeded')
+             | rejectattr('status', 'equalto', 'Unknown') | list | length > 0)
+          retries: 60
+          delay: 10
+          failed_when: >-
+            (run_state.resources[0].status.conditions | selectattr('type', 'equalto', 'Succeeded')
+             | first).status != 'True'
+
+        - name: Remove the build run (and with it its workspace PVC)
+          kubernetes.core.k8s:
+            state: absent
+            api_version: tekton.dev/v1
+            kind: PipelineRun
+            namespace: "{{ vault_ns }}"
+            name: "{{ run.result.metadata.name }}"
+
+        - name: Guestbook image - built
+          kubernetes.core.k8s_info:
+            api_version: image.openshift.io/v1
+            kind: ImageStreamTag
+            namespace: "{{ vault_ns }}"
+            name: "{{ guestbook_repo }}:latest"
+          register: istag
+
+    # The environments run the image from {{ vault_ns }}'s registry
+    - name: Environments may pull the guestbook image
+      kubernetes.core.k8s:
+        namespace: "{{ vault_ns }}"
+        definition:
+          apiVersion: rbac.authorization.k8s.io/v1
+          kind: RoleBinding
+          metadata:
+            name: "image-puller-{{ item.ns }}"
+            labels: "{{ demo_label }}"
+          roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: "system:image-puller"}
+          subjects:
+            - {apiGroup: rbac.authorization.k8s.io, kind: Group, name: "system:serviceaccounts:{{ item.ns }}"}
+      loop: "{{ environments }}"
+      loop_control:
+        label: "{{ item.ns }}"
+
+    # ------------------------------------------------------------ Vault (Helm)
+    # The chart repository, for this project only: the console shows the
+    # chart in demo-vault's Developer Catalog (backup slide "Installing Vault
+    # on OpenShift"); deleted with the project.
+    - name: Helm chart repository HashiCorp (this project only)
+      kubernetes.core.k8s:
+        definition:
+          apiVersion: helm.openshift.io/v1beta1
+          kind: ProjectHelmChartRepository
+          metadata:
+            name: hashicorp
+            namespace: "{{ vault_ns }}"
+            labels: "{{ demo_label }}"
+          spec:
+            name: HashiCorp
+            connectionConfig: {url: "{{ vault_chart_repo }}"}
+
+    # No --wait: a new Vault is sealed, so never Ready until we unseal it
+    - name: Helm release vault
+      kubernetes.core.helm:
+        name: vault
+        chart_ref: vault
+        chart_repo_url: "{{ vault_chart_repo }}"
+        chart_version: "{{ vault_chart_version or omit }}"
+        release_namespace: "{{ vault_ns }}"
+        values: "{{ lookup('template', playbook_dir + '/templates/vault-values.yaml.j2') | from_yaml }}"
+        wait: false
+
+    - name: Vault - initialize, unseal
+      ansible.builtin.include_tasks: tasks/vault-unseal.yml
+
+    - name: Vault - root token
+      ansible.builtin.include_tasks: tasks/vault-token.yml
+
+    # Bootstrap with the root token - the one thing that can't be done as a
+    # Vault Config Operator object: the login the operator itself uses.
+    # Service account vault-admin in {{ vault_ns }} may do anything in Vault
+    # (demo: in real life, only what the operator manages).
+    - name: Service account vault-admin (Vault Config Operator logs in as it)
+      kubernetes.core.k8s:
+        definition:
+          apiVersion: v1
+          kind: ServiceAccount
+          metadata:
+            name: vault-admin
+            namespace: "{{ vault_ns }}"
+            labels: "{{ demo_label }}"
+
+    - name: Vault - enabled auth methods
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/sys/auth"
+        headers: {X-Vault-Token: "{{ vault_token }}"}
+        validate_certs: false
+      register: vault_auths
+      no_log: true
+
+    - name: Vault - enable the Kubernetes login
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/sys/auth/kubernetes"
+        method: POST
+        headers: {X-Vault-Token: "{{ vault_token }}"}
+        body_format: json
+        body: {type: kubernetes, description: "OpenShift service accounts"}
+        validate_certs: false
+        status_code: [200, 204]
+      when: "'kubernetes/' not in vault_auths.json.data"
+      no_log: true
+
+    # Vault runs in the cluster: it checks tokens with its own service account
+    # (the chart's ClusterRoleBinding to system:auth-delegator) and CA
+    - name: Vault - Kubernetes login config, policy and role vault-admin
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/{{ item.path }}"
+        method: "{{ item.method | default('POST') }}"
+        headers: {X-Vault-Token: "{{ vault_token }}"}
+        body_format: json
+        body: "{{ item.body }}"
+        validate_certs: false
+        status_code: [200, 204]
+      loop:
+        - path: auth/kubernetes/config
+          body: {kubernetes_host: "https://kubernetes.default.svc:443"}
+        - path: sys/policies/acl/vault-admin
+          method: PUT
+          body:
+            policy: |
+              path "*" { capabilities = ["create", "read", "update", "patch", "delete", "list", "sudo"] }
+        - path: auth/kubernetes/role/vault-admin
+          body:
+            bound_service_account_names: [vault-admin]
+            bound_service_account_namespaces: ["{{ vault_ns }}"]
+            policies: [vault-admin]
+            ttl: 15m
+      loop_control:
+        label: "{{ item.path }}"
+      no_log: true
+
+    # ------------------------------------------------------------ PostgreSQL
+    - name: PostgreSQL passwords (generated once)
+      ansible.builtin.include_tasks: tasks/secret-once.yml
+      vars:
+        secret_ns: "{{ vault_ns }}"
+        secret_name: "{{ item.name }}"
+        secret_data: "{{ item.data }}"
+      loop:
+        - name: postgresql-admin
+          data: {password: "{{ lookup('ansible.builtin.password', '/dev/null', length=24, chars=['ascii_letters', 'digits']) }}"}
+        - name: postgresql-vault
+          data: {username: vault, password: "{{ lookup('ansible.builtin.password', '/dev/null', length=24, chars=['ascii_letters', 'digits']) }}"}
+        - name: guestbook-static-dev
+          data: {username: guestbook_dev, password: "{{ lookup('ansible.builtin.password', '/dev/null', length=16, chars=['ascii_letters', 'digits']) }}"}
+        - name: guestbook-static-test
+          data: {username: guestbook_test, password: "{{ lookup('ansible.builtin.password', '/dev/null', length=16, chars=['ascii_letters', 'digits']) }}"}
+        - name: guestbook-static-prod
+          data: {username: guestbook_prod, password: "{{ lookup('ansible.builtin.password', '/dev/null', length=16, chars=['ascii_letters', 'digits']) }}"}
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: PostgreSQL
+      kubernetes.core.k8s:
+        namespace: "{{ vault_ns }}"
+        template: "{{ playbook_dir }}/templates/postgresql.yaml.j2"
+
+    - name: Wait for PostgreSQL
+      ansible.builtin.include_tasks: tasks/wait-rollout.yml
+      vars:
+        rollout_ns: "{{ vault_ns }}"
+        deployment: postgresql
+
+    - name: PostgreSQL - the passwords
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Secret
+        namespace: "{{ vault_ns }}"
+        label_selectors: [app.kubernetes.io/part-of=demo5-secrets]
+      register: pg_secrets
+      no_log: true
+
+    # Per environment: role guestbook_<env> - the old-way login, and the group
+    # Vault's short-lived users join - owning database guestbook_<env>.
+    # Role vault creates those users (CREATEROLE, ADMIN of each group).
+    - name: PostgreSQL - roles and databases
+      ansible.builtin.shell: |
+        set -euo pipefail
+        oc exec -i -n "{{ vault_ns }}" deploy/postgresql -- psql -q -v ON_ERROR_STOP=1 -d postgres <<'SQL'
+        SELECT 'CREATE ROLE vault LOGIN CREATEROLE' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'vault') \gexec
+        ALTER ROLE vault PASSWORD '{{ pw['postgresql-vault'] }}';
+        {% for env in environments %}
+        SELECT 'CREATE ROLE guestbook_{{ env.name }} LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'guestbook_{{ env.name }}') \gexec
+        ALTER ROLE guestbook_{{ env.name }} PASSWORD '{{ pw['guestbook-static-' ~ env.name] }}';
+        GRANT guestbook_{{ env.name }} TO vault WITH ADMIN OPTION;
+        SELECT 'CREATE DATABASE guestbook_{{ env.name }} OWNER guestbook_{{ env.name }}' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'guestbook_{{ env.name }}') \gexec
+        REVOKE ALL ON DATABASE guestbook_{{ env.name }} FROM PUBLIC;
+        {% endfor %}
+        SQL
+      args:
+        executable: /bin/bash
+      vars:
+        pw: >-
+          {{ dict(pg_secrets.resources | map(attribute='metadata.name')
+                  | zip(pg_secrets.resources | map(attribute='data.password') | map('b64decode'))) }}
+      changed_when: false
+      no_log: true
+
+    # ------------------------------------------------------------ Vault's configuration, as code
+    - name: user3's Vault password (userpass)
+      kubernetes.core.k8s:
+        definition:
+          apiVersion: v1
+          kind: Secret
+          metadata:
+            name: "vault-{{ edit_user }}"
+            namespace: "{{ vault_ns }}"
+            labels: "{{ demo_label }}"
+          stringData: {username: "{{ edit_user }}", password: "{{ vault_dev_password }}"}
+      no_log: true
+
+    - name: Vault Config Operator objects - KV stores, database and PKI engines, userpass
+      kubernetes.core.k8s:
+        namespace: "{{ vault_ns }}"
+        template: "{{ playbook_dir }}/templates/vault-config.yaml.j2"
+
+    - name: Vault Config Operator objects - applied to Vault
+      kubernetes.core.k8s_info:
+        api_version: redhatcop.redhat.io/v1alpha1
+        kind: "{{ item }}"
+        namespace: "{{ vault_ns }}"
+        label_selectors: [app.kubernetes.io/part-of=demo5-secrets]
+      loop: [SecretEngineMount, DatabaseSecretEngineConfig, DatabaseSecretEngineRole, PKISecretEngineConfig,
+             PKISecretEngineRole, Policy, KubernetesAuthEngineRole, AuthEngineMount, UserpassAuthEngineUser]
+      register: vco
+      until: >-
+        vco.resources | length > 0 and
+        vco.resources | map(attribute='status.conditions') | map('default', [])
+          | map('selectattr', 'type', 'equalto', 'ReconcileSuccessful')
+          | map('selectattr', 'status', 'equalto', 'True') | map('list') | map('length')
+          | select('equalto', 0) | list | length == 0
+      retries: 24
+      delay: 5
+
+    - name: Vault - starting values (where missing)
+      ansible.builtin.include_tasks: tasks/kv-seed.yml
+
+    # ------------------------------------------------------------ the guestbooks, the old way
+    - name: Guestbook - database login Secret (the old way)
+      ansible.builtin.include_tasks: tasks/static-db-login.yml
+      loop: "{{ environments }}"
+      loop_control:
+        loop_var: env
+        label: "{{ env.ns }}"
+
+    # Only created when missing: during a run the demo changes it - re-running
+    # setup must not undo that (use reset.yml)
+    - name: Guestbook - present?
+      kubernetes.core.k8s_info:
+        api_version: apps/v1
+        kind: Deployment
+        namespace: "{{ item.ns }}"
+        name: guestbook
+      loop: "{{ environments }}"
+      loop_control:
+        label: "{{ item.ns }}"
+      register: guestbooks
+
+    - name: Guestbook - ConfigMap, Deployment, Service, Route
+      kubernetes.core.k8s:
+        namespace: "{{ item.item.ns }}"
+        template: "{{ playbook_dir }}/templates/guestbook.yaml.j2"
+      vars:
+        env: "{{ item.item }}"
+        guestbook_image: "{{ istag.resources[0].image.dockerImageReference }}"
+      loop: "{{ guestbooks.results }}"
+      loop_control:
+        label: "{{ item.item.ns }}"
+      when: item.resources | length == 0
+
+    - name: Wait for the guestbooks
+      ansible.builtin.include_tasks: tasks/wait-rollout.yml
+      vars:
+        rollout_ns: "{{ item.ns }}"
+        deployment: guestbook
+      loop: "{{ environments }}"
+      loop_control:
+        label: "{{ item.ns }}"
+
+    # ------------------------------------------------------------ Reloader (demo-only)
+    # Watches only demo-secrets-dev: a Role there, no ClusterRole. Restarts
+    # a Deployment when a Secret it names in an annotation changes (Part 5).
+    - name: Helm release reloader (demo-secrets-dev only)
+      kubernetes.core.helm:
+        name: reloader
+        chart_ref: reloader
+        chart_repo_url: "{{ reloader_chart_repo }}"
+        chart_version: "{{ reloader_chart_version or omit }}"
+        release_namespace: demo-secrets-dev
+        values:
+          reloader:
+            watchGlobally: false
+            isOpenshift: true
+            deployment:
+              resources:
+                requests: {cpu: 10m, memory: 64Mi}
+                limits: {memory: 128Mi}
+              labels: "{{ demo_label }}"
+        wait: true
+
+    # ------------------------------------------------------------ check
+    - name: Guestbooks answer at their Routes (and reach the database)
+      ansible.builtin.uri:
+        url: "https://guestbook-{{ item.ns }}.{{ ocp_apps_domain }}/readyz"
+        validate_certs: false
+      register: page
+      until: page.status == 200
+      retries: 12
+      delay: 5
+      loop: "{{ environments }}"
+      loop_control:
+        label: "{{ item.ns }}"
+
+    - name: Ready
+      ansible.builtin.debug:
+        msg:
+          - "Vault UI: {{ vault_url }}  (admin: root token - oc extract secret/vault-init -n {{ vault_ns }} --keys=root-token --to=-; {{ edit_user }}: userpass)"
+          - "Guestbooks: {{ environments | map(attribute='ns') | map('regex_replace', '^(.*)$', 'https://guestbook-\\1.' ~ ocp_apps_domain ~ '/') | join('  ') }}"
+          - "External Secrets controller: {{ 'started by this demo (teardown stops it)' if esc.resources | length == 0 else 'already running (left alone)' }}"
+          - "Next: verify.yml"

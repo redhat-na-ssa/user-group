@@ -22,6 +22,11 @@ spec:
               set -u
               H=ldap://directory:3389
               until ldapsearch -x -H $H -b "" -s base >/dev/null 2>&1; do echo waiting for the directory; sleep 5; done
+              # DS_SUFFIX_NAME only names the suffix: the database (backend) and
+              # the suffix entry dc=demo,dc=example are created here, once
+              PW=$(cat /run/secrets/directory-admin/password)
+              dsconf -D "cn=Directory Manager" -w "$PW" $H backend suffix list | grep -qi "dc=demo,dc=example" ||
+                dsconf -D "cn=Directory Manager" -w "$PW" $H backend create --suffix dc=demo,dc=example --be-name userroot --create-suffix
               sed "s|@BIND_PASSWORD@|$(cat /run/secrets/ocp-bind/password)|" /seed/seed.ldif > /tmp/seed.ldif
               ldapadd -c -x -H $H -D "cn=Directory Manager" -y /run/secrets/directory-admin/password -f /tmp/seed.ldif || true
               rm -f /tmp/seed.ldif
@@ -38,6 +43,6 @@ spec:
         - name: seed
           configMap: {name: directory-seed}
         - name: admin
-          secret: {secretName: directory-admin}
+          secret: {secretName: directory-admin, defaultMode: 0440}
         - name: bind
-          secret: {secretName: ocp-bind}
+          secret: {secretName: ocp-bind, defaultMode: 0440}

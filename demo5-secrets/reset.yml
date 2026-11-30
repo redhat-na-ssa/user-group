@@ -1,0 +1,179 @@
+# Demo 5 - External secret management: back to the start after a rehearsal
+# or a run, in place (keeps Vault, its data, PostgreSQL, the image):
+#   - removes what the demo adds: the hand-made Secret guestbook-api, the
+#     SecretStores, ExternalSecrets and generators, the guestbook's Vault
+#     policies and login roles (Part 3), the Part 7 certificate, Issuer and
+#     Route change
+#   - revokes the short-lived database logins Vault handed out
+#   - puts the starting values back in Vault, the old-way database login
+#     back in each guestbook-db Secret, and each guestbook back to its
+#     starting Deployment (no Reloader annotation)
+#
+#   .venv/bin/ansible-playbook demo5-secrets/reset.yml
+#
+# For a clean slate use teardown.yml, then setup.yml.
+- name: Demo 5 - reset
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../common/vars.yml
+  tasks:
+    - name: Settings
+      ansible.builtin.include_tasks: tasks/settings.yml
+
+    # A restarted Vault pod is sealed - and the finalizers below need Vault
+    - name: Vault - unseal if needed
+      ansible.builtin.include_tasks: tasks/vault-unseal.yml
+
+    - name: Vault - root token
+      ansible.builtin.include_tasks: tasks/vault-token.yml
+
+    # ExternalSecrets first: with them gone nothing writes to the Secrets
+    - name: Remove what the demo created in the environments
+      kubernetes.core.k8s:
+        state: absent
+        api_version: "{{ item.1.api }}"
+        kind: "{{ item.1.kind }}"
+        namespace: "{{ item.0.ns }}"
+        name: "{{ item.1.name }}"
+        wait: true
+      loop: >-
+        {{ environments | product([
+             {'api': 'external-secrets.io/v1', 'kind': 'ExternalSecret', 'name': 'guestbook-api'},
+             {'api': 'external-secrets.io/v1', 'kind': 'ExternalSecret', 'name': 'guestbook-db'},
+             {'api': 'external-secrets.io/v1', 'kind': 'ExternalSecret', 'name': 'peek-prod'},
+             {'api': 'generators.external-secrets.io/v1alpha1', 'kind': 'VaultDynamicSecret', 'name': 'guestbook-db'},
+             {'api': 'external-secrets.io/v1', 'kind': 'SecretStore', 'name': 'vault'},
+             {'api': 'external-secrets.io/v1', 'kind': 'SecretStore', 'name': 'vault-prod'},
+             {'api': 'v1', 'kind': 'ServiceAccount', 'name': 'guestbook-vault'},
+             {'api': 'v1', 'kind': 'Secret', 'name': 'guestbook-api'},
+             {'api': 'v1', 'kind': 'Secret', 'name': 'peek-prod'},
+             {'api': 'cert-manager.io/v1', 'kind': 'Certificate', 'name': 'guestbook-tls'},
+             {'api': 'cert-manager.io/v1', 'kind': 'Issuer', 'name': 'vault'},
+             {'api': 'v1', 'kind': 'Secret', 'name': 'guestbook-tls'},
+             {'api': 'v1', 'kind': 'ServiceAccount', 'name': 'vault-issuer'},
+             {'api': 'rbac.authorization.k8s.io/v1', 'kind': 'RoleBinding', 'name': 'vault-issuer-token'},
+             {'api': 'rbac.authorization.k8s.io/v1', 'kind': 'Role', 'name': 'vault-issuer-token'},
+             {'api': 'rbac.authorization.k8s.io/v1', 'kind': 'RoleBinding', 'name': 'router-reads-guestbook-tls'},
+             {'api': 'rbac.authorization.k8s.io/v1', 'kind': 'Role', 'name': 'router-reads-guestbook-tls'}]) | list }}
+      loop_control:
+        label: "{{ item.0.ns }}: {{ item.1.kind }}/{{ item.1.name }}"
+
+    # Part 3's objects - their finalizers remove the policy and role from Vault
+    - name: Remove the guestbook's Vault policies and login roles (Part 3)
+      kubernetes.core.k8s:
+        state: absent
+        api_version: redhatcop.redhat.io/v1alpha1
+        kind: "{{ item.1 }}"
+        namespace: "{{ vault_ns }}"
+        name: "guestbook-{{ item.0.name }}"
+        wait: true
+        wait_timeout: 120
+      loop: "{{ environments | product(['KubernetesAuthEngineRole', 'Policy']) | list }}"
+      loop_control:
+        label: "{{ item.1 }}/guestbook-{{ item.0.name }}"
+
+    - name: Vault - revoke all database logins handed out (drops their PostgreSQL users)
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/sys/leases/revoke-prefix/database/creds"
+        method: PUT
+        headers: {X-Vault-Token: "{{ vault_token }}"}
+        validate_certs: false
+        status_code: [200, 204]
+      no_log: true
+
+    - name: Vault - starting values back
+      ansible.builtin.include_tasks: tasks/kv-seed.yml
+      vars:
+        kv_force: true
+
+    - name: Guestbook - old-way database login back in guestbook-db
+      ansible.builtin.include_tasks: tasks/static-db-login.yml
+      vars:
+        db_force: true
+      loop: "{{ environments }}"
+      loop_control:
+        loop_var: env
+        label: "{{ env.ns }}"
+
+    # Route: patched in Part 7 (prod). A Route can't be replaced without its
+    # resourceVersion: remove the one field instead.
+    - name: Guestbook Routes
+      kubernetes.core.k8s_info:
+        api_version: route.openshift.io/v1
+        kind: Route
+        namespace: "{{ item.ns }}"
+        name: guestbook
+      loop: "{{ environments }}"
+      loop_control:
+        label: "{{ item.ns }}"
+      register: routes
+
+    - name: Guestbook Route - router's default certificate again
+      kubernetes.core.k8s_json_patch:
+        api_version: route.openshift.io/v1
+        kind: Route
+        namespace: "{{ item.item.ns }}"
+        name: guestbook
+        patch:
+          - {op: remove, path: /spec/tls/externalCertificate}
+      loop: "{{ routes.results }}"
+      loop_control:
+        label: "{{ item.item.ns }}"
+      when: item.resources | length > 0 and item.resources[0].spec.tls.externalCertificate is defined
+
+    - name: Guestbook image
+      kubernetes.core.k8s_info:
+        api_version: image.openshift.io/v1
+        kind: ImageStreamTag
+        namespace: "{{ vault_ns }}"
+        name: "{{ guestbook_repo }}:latest"
+      register: istag
+      failed_when: istag.resources | length == 0
+
+    # Replace, not apply: drops Part 1's env var from the console, the
+    # Reloader annotation and any other change (a rollout only if the
+    # template really changed). ConfigMap and Deployment only.
+    - name: Guestbook - back to the starting ConfigMap and Deployment
+      kubernetes.core.k8s:
+        namespace: "{{ env.ns }}"
+        definition: >-
+          {{ lookup('template', playbook_dir + '/templates/guestbook.yaml.j2') | from_yaml_all
+             | selectattr('kind', 'in', ['ConfigMap', 'Deployment']) | list }}
+        force: true
+      vars:
+        guestbook_image: "{{ istag.resources[0].image.dockerImageReference }}"
+      loop: "{{ environments }}"
+      loop_control:
+        loop_var: env
+        label: "{{ env.ns }}"
+
+    - name: Wait for the guestbooks
+      ansible.builtin.include_tasks: tasks/wait-rollout.yml
+      vars:
+        rollout_ns: "{{ item.ns }}"
+        deployment: guestbook
+      loop: "{{ environments }}"
+      loop_control:
+        label: "{{ item.ns }}"
+
+    # The rollout is done before the old pod is gone: wait for that too, so
+    # the project looks like the start of the demo (and verify agrees)
+    - name: Guestbook - wait for old pods to go
+      kubernetes.core.k8s_info:
+        api_version: v1
+        kind: Pod
+        namespace: "{{ item.ns }}"
+        label_selectors: [app=guestbook]
+      register: gb_pods
+      until: gb_pods.resources | length == 1
+      retries: 36
+      delay: 5
+      loop: "{{ environments }}"
+      loop_control:
+        label: "{{ item.ns }}"
+
+    - name: Done
+      ansible.builtin.debug:
+        msg: "Reset to the start of the demo. Next: verify.yml"

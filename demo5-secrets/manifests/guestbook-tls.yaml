@@ -1,0 +1,80 @@
+# Part 7 (admin, prod): a certificate from Vault's private CA, renewed by
+# cert-manager. The host name depends on the cluster, so create it with:
+#   sed "s/APPS_DOMAIN/$APPS/" guestbook-tls.yaml | oc create -n demo-secrets-prod -f -
+#
+# 1. vault-issuer: the service account cert-manager logs in to Vault as
+#    (Vault role cert-manager-prod, prepared by setup: may only sign with
+#    pki/sign/guestbook). cert-manager may request a token for it - only it.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vault-issuer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: vault-issuer-token
+rules:
+  - apiGroups: [""]
+    resources: [serviceaccounts/token]
+    resourceNames: [vault-issuer]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: vault-issuer-token
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: vault-issuer-token}
+subjects:
+  - {kind: ServiceAccount, name: cert-manager, namespace: cert-manager}
+---
+# 2. The Issuer: Vault's PKI engine
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: vault
+spec:
+  vault:
+    server: "http://vault.demo-vault.svc:8200"
+    path: pki/sign/guestbook
+    auth:
+      kubernetes:
+        mountPath: /v1/auth/kubernetes
+        role: cert-manager-prod
+        serviceAccountRef: {name: vault-issuer}
+---
+# 3. The certificate: valid 1 hour (cert-manager's minimum), renewed when
+#    55 minutes are left - so a new one about every 5 minutes. Real life:
+#    90 days, renewed at 30.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: guestbook-tls
+spec:
+  secretName: guestbook-tls
+  issuerRef: {kind: Issuer, name: vault}
+  commonName: guestbook-demo-secrets-prod.APPS_DOMAIN
+  dnsNames: [guestbook-demo-secrets-prod.APPS_DOMAIN]
+  duration: 1h
+  renewBefore: 55m
+  privateKey: {rotationPolicy: Always}
+---
+# 4. The router reads the certificate straight from the Secret
+#    (Route spec.tls.externalCertificate) - it may read this one Secret only
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: router-reads-guestbook-tls
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [guestbook-tls]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: router-reads-guestbook-tls
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: router-reads-guestbook-tls}
+subjects:
+  - {kind: ServiceAccount, name: router, namespace: openshift-ingress}

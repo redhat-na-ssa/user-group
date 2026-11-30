@@ -1,0 +1,18 @@
+# Vault's root token and URL, for the playbooks' own calls to Vault's API
+# (through its Route). The token is in Secret vault-init, written once by
+# tasks/vault-unseal.yml. A demo shortcut: in real life the root token is
+# revoked after setup and the unseal key is never stored next to Vault.
+- name: Vault - the init Secret
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Secret
+    namespace: "{{ vault_ns }}"
+    name: vault-init
+  register: vault_init_secret
+  no_log: true
+
+- name: Vault - root token and URL
+  ansible.builtin.set_fact:
+    vault_token: "{{ vault_init_secret.resources[0].data['root-token'] | b64decode if vault_init_secret.resources else '' }}"
+    vault_url: "https://vault-{{ vault_ns }}.{{ ocp_apps_domain }}"
+  no_log: true

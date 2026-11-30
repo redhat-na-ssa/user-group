@@ -1,0 +1,199 @@
+# Vault's own configuration, prepared by setup - as Kubernetes objects that
+# Vault Config Operator applies to Vault (the Vault UI shows the result).
+# Part 3 adds the guestbook's access the same way (manifests/vault-guestbook-access.yaml).
+#
+# Every object logs in to Vault as service account vault-admin (Vault role
+# vault-admin, made by setup with the root token) and has a finalizer: on
+# delete the operator removes the setting from Vault. So teardown deletes
+# these BEFORE Vault - with Vault gone the finalizers can't finish.
+{% set vco_auth %}
+  authentication:
+    path: kubernetes
+    role: vault-admin
+    serviceAccount: {name: vault-admin}
+  connection:
+    address: "{{ vault_addr }}"
+{%- endset %}
+# ------------------------------------------------------------------ key/value
+# One KV store per environment: dev/, test/, prod/. The same key
+# (guestbook/config) in each, different values - and different policies.
+{% for env in environments %}
+---
+apiVersion: redhatcop.redhat.io/v1alpha1
+kind: SecretEngineMount
+metadata:
+  name: "{{ env.name }}"
+  labels: {app.kubernetes.io/part-of: demo5-secrets}
+spec:
+{{ vco_auth }}
+  type: kv
+  description: "Key/value secrets for the {{ env.name }} environment"
+  options:
+    version: "2"
+{% endfor %}
+# ------------------------------------------------------------------ database
+---
+apiVersion: redhatcop.redhat.io/v1alpha1
+kind: SecretEngineMount
+metadata:
+  name: database
+  labels: {app.kubernetes.io/part-of: demo5-secrets}
+spec:
+{{ vco_auth }}
+  type: database
+  description: Short-lived PostgreSQL logins for the guestbooks
+---
+apiVersion: redhatcop.redhat.io/v1alpha1
+kind: DatabaseSecretEngineConfig
+metadata:
+  name: guestbook-postgres
+  labels: {app.kubernetes.io/part-of: demo5-secrets}
+spec:
+{{ vco_auth }}
+  path: database
+  pluginName: postgresql-database-plugin
+  # Vault logs in as "vault" (CREATEROLE, member WITH ADMIN of each
+  # guestbook_<env> role) - from Secret postgresql-vault
+  connectionURL: "postgresql://{{ '{{' }}username{{ '}}' }}:{{ '{{' }}password{{ '}}' }}@postgresql.{{ vault_ns }}.svc:5432/postgres?sslmode=disable"
+  username: vault
+  rootCredentials:
+    secret: {name: postgresql-vault}
+    usernameKey: username
+    passwordKey: password
+  allowedRoles: [{% for env in environments %}"guestbook-{{ env.name }}"{{ ", " if not loop.last }}{% endfor %}]
+  verifyConnection: true
+{% for env in environments %}
+---
+# A new PostgreSQL user per request, member of guestbook_{{ env.name }} (which
+# owns the database), dropped by Vault when the lease ends ({{ env.db_ttl }})
+apiVersion: redhatcop.redhat.io/v1alpha1
+kind: DatabaseSecretEngineRole
+metadata:
+  name: "guestbook-{{ env.name }}"
+  labels: {app.kubernetes.io/part-of: demo5-secrets}
+spec:
+{{ vco_auth }}
+  path: database
+  dBName: guestbook-postgres
+  defaultTTL: "{{ env.db_ttl }}"
+  maxTTL: "{{ env.db_ttl }}"
+  creationStatements:
+    - CREATE ROLE "{{ '{{' }}name{{ '}}' }}" WITH LOGIN PASSWORD '{{ '{{' }}password{{ '}}' }}' VALID UNTIL '{{ '{{' }}expiration{{ '}}' }}' IN ROLE guestbook_{{ env.name }};
+    - ALTER ROLE "{{ '{{' }}name{{ '}}' }}" SET role TO guestbook_{{ env.name }};
+  revocationStatements:
+    - DROP ROLE IF EXISTS "{{ '{{' }}name{{ '}}' }}";
+{% endfor %}
+# ------------------------------------------------------------------ PKI (Part 7)
+---
+apiVersion: redhatcop.redhat.io/v1alpha1
+kind: SecretEngineMount
+metadata:
+  name: pki
+  labels: {app.kubernetes.io/part-of: demo5-secrets}
+spec:
+{{ vco_auth }}
+  type: pki
+  description: The demo's private certificate authority
+  config:
+    maxLeaseTTL: 87600h
+---
+apiVersion: redhatcop.redhat.io/v1alpha1
+kind: PKISecretEngineConfig
+metadata:
+  name: pki
+  labels: {app.kubernetes.io/part-of: demo5-secrets}
+spec:
+{{ vco_auth }}
+  path: pki
+  type: root
+  privateKeyType: internal
+  commonName: Demo Vault CA
+  organization: Red Hat User Group for FAA
+  TTL: 87600h
+---
+# Server certificates for names under the apps domain, at most 2 hours
+apiVersion: redhatcop.redhat.io/v1alpha1
+kind: PKISecretEngineRole
+metadata:
+  name: guestbook
+  labels: {app.kubernetes.io/part-of: demo5-secrets}
+spec:
+{{ vco_auth }}
+  path: pki
+  allowedDomains: ["{{ ocp_apps_domain }}"]
+  allowSubdomains: true
+  allowBareDomains: false
+  serverFlag: true
+  clientFlag: false
+  TTL: 1h
+  maxTTL: 2h
+---
+apiVersion: redhatcop.redhat.io/v1alpha1
+kind: Policy
+metadata:
+  name: cert-manager-prod
+  labels: {app.kubernetes.io/part-of: demo5-secrets}
+spec:
+{{ vco_auth }}
+  type: acl
+  policy: |
+    path "pki/sign/guestbook" { capabilities = ["create", "update"] }
+---
+# cert-manager logs in as service account vault-issuer in prod (created live
+# in Part 7, manifests/guestbook-tls.yaml)
+apiVersion: redhatcop.redhat.io/v1alpha1
+kind: KubernetesAuthEngineRole
+metadata:
+  name: cert-manager-prod
+  labels: {app.kubernetes.io/part-of: demo5-secrets}
+spec:
+{{ vco_auth }}
+  path: kubernetes
+  policies: [cert-manager-prod]
+  targetNamespaces:
+    targetNamespaces: [demo-secrets-prod]
+  targetServiceAccounts: [vault-issuer]
+  tokenTTL: 600
+# ------------------------------------------------------------------ people
+# user3 logs in to the Vault UI with a password (userpass) and may change
+# dev's values - nothing in test or prod. The admin uses the root token.
+---
+apiVersion: redhatcop.redhat.io/v1alpha1
+kind: AuthEngineMount
+metadata:
+  name: userpass
+  labels: {app.kubernetes.io/part-of: demo5-secrets}
+spec:
+{{ vco_auth }}
+  type: userpass
+  description: Demo people (user3)
+---
+apiVersion: redhatcop.redhat.io/v1alpha1
+kind: Policy
+metadata:
+  name: developer-dev
+  labels: {app.kubernetes.io/part-of: demo5-secrets}
+spec:
+{{ vco_auth }}
+  type: acl
+  policy: |
+    # dev: developers manage their own values
+    path "dev/data/*"     { capabilities = ["create", "read", "update", "patch", "list"] }
+    path "dev/metadata/*" { capabilities = ["read", "list"] }
+    # the UI's list of secret engines
+    path "sys/internal/ui/mounts" { capabilities = ["read"] }
+---
+apiVersion: redhatcop.redhat.io/v1alpha1
+kind: UserpassAuthEngineUser
+metadata:
+  name: "{{ edit_user }}"
+  labels: {app.kubernetes.io/part-of: demo5-secrets}
+spec:
+{{ vco_auth }}
+  path: userpass
+  passwordCredentials:
+    secret: {name: "vault-{{ edit_user }}"}
+    usernameKey: username
+    passwordKey: password
+  tokenPolicies: [developer-dev]
+  tokenTTL: 8h
