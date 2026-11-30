@@ -5,13 +5,13 @@
 
 Every live section has a **catch-up script** in `steps/`. If a console step goes wrong or time runs short, run the script in Terminal B. It brings the project to the end state of that section, and then you carry on in the console.
 
-> **Use the Developer perspective** (the perspective switcher at the top of the left nav) for user3 and user2. A new user's left nav has **+Add, Topology, Observe, Search, Builds, Pipelines, Helm, Project, ConfigMaps and Secrets**, with no Deployments entry. So this script reaches a Deployment's **full page** from Topology: click the node, then click the Deployment name at the top of the side panel. Only admin's Browser C uses the Administrator perspective, to show nodes.
+> **Use the Developer perspective** (the perspective switcher at the top of the left nav) for user3 and user2. A new user's left nav has **+Add, Topology, Observe, Search, Builds, Pipelines, Helm, Project, ConfigMaps and Secrets**, with no Deployments entry. So this script reaches a Deployment's **full page** from Topology: click the node, then click the Deployment name at the top of the side panel. Only peter's Browser C uses the Administrator perspective, to show nodes.
 
 ---
 
 ## Preparing the cluster
 
-The project isn't created during the demo; that's prep work. The demo starts from an **empty project** that "the platform team" gave you, with a PostgreSQL template published in its catalog. Log in as the admin first (`oc login -u <admin> …`).
+The project isn't created during the demo; that's prep work. The demo starts from an **empty project** that "the platform team" gave you, with a PostgreSQL template published in its catalog. Log in as the admin first (`oc login -u peter …`).
 
 | Situation | Run |
 |---|---|
@@ -34,7 +34,7 @@ cd demo1-fundamentals
 |---|---|---|
 | **Browser A – main** | `user3` / `welcome1` | Developer perspective → project **demo-intro** → Topology (empty) |
 | **Browser B – private window** | `user2` / `welcome1` | Developer perspective → project **demo-intro** → Topology |
-| **Browser C – other profile** | `admin` | Developer perspective → Project → Project access |
+| **Browser C – other profile** | `peter` | Developer perspective → Project → Project access |
 | **Browser tab (in A)** | `demo` in Gitea | `https://local-gitea-gitea.apps.<cluster-domain>/ocpdemo/guestbook` |
 | **Slides** | – | `https://slides-faa-demo.apps.<cluster-domain>/demo1-fundamentals/`, press **S** for the speaker view |
 | **Web terminal** (in A) | `user3` | `>_` icon: `curl -sO http://slides.faa-demo.svc:8080/demo1-fundamentals/cheatsheet.sh && source cheatsheet.sh` |
@@ -201,7 +201,7 @@ Talking points:
 
 **Point to make:** everything so far happened in a project, as a developer with the `edit` role. The admin decides who can see or change what in each project.
 
-1. **Browser C (admin, Developer perspective):** **Project** (left nav) → **Project access** tab: the admin user is `admin`, user3 is `edit`, user2 is `view`, and the `pipeline` **service account** has `edit` too. *"Roles aren't only for people: the pipeline runs under its own identity."* Only the admin sees this tab. *"These are project roles. There are also cluster-wide roles, for the platform team that runs the cluster itself - not today's topic."*
+1. **Browser C (peter, Developer perspective):** **Project** (left nav) → **Project access** tab: peter is `admin`, user3 is `edit`, user2 is `view`, and the `pipeline` **service account** has `edit` too. *"Roles aren't only for people: the pipeline runs under its own identity."* Only the admin sees this tab. *"These are project roles. There are also cluster-wide roles, for the platform team that runs the cluster itself - not today's topic."*
 2. **Browser B (user2, view):** the same Topology, the same app, but read-only:
    - the guestbook's scale arrows are missing;
    - **Secrets** (left nav): access denied, so user2 can't read the database password;

@@ -48,7 +48,7 @@ The quota (`project-quota.yaml`) is sized so the HPA's 6 guestbook pods + Postgr
 
 | Who | Perspective | Used for |
 |---|---|---|
-| `admin` (cluster admin) | Administrator | Dashboards, nodes, metrics queries, LimitRange and ResourceQuota, storage capacity, VM, project template (Parts 1, 3, 4, 5, 7, bonus) |
+| `peter` (admin) | Administrator | Dashboards, nodes, metrics queries, LimitRange and ResourceQuota, storage capacity, VM, project template (Parts 1, 3, 4, 5, 7, bonus) |
 | `user3` (edit) | Developer | Sizing the guestbook, hitting the limits and the quota, HPA (Parts 1–6). Can't list nodes, create a LimitRange/ResourceQuota or start a VM - all three are worth saying out loud. |
 | `user2` (view) | – | Not used |
 

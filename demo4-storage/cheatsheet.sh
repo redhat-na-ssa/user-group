@@ -12,7 +12,7 @@
 #   curl -sO http://slides.faa-demo.svc:8080/demo4-storage/cheatsheet.sh
 #   source cheatsheet.sh
 #
-# Parts 1-5, 7, 8: user3 (edit). Parts 6 and 9, and listing PVs: admin.
+# Parts 1-5, 7, 8: user3 (edit). Parts 6 and 9, and listing PVs: peter (admin).
 
 # The cluster's apps domain, from the console URL (works for any user)
 CONSOLE=$(oc whoami --show-console 2>/dev/null)
@@ -42,12 +42,12 @@ curl -s $LOGBOOK_URL/logbook.txt | tail -3         # time, pod, node
 oc delete pod -l app=logbook                       # the Deployment starts a new pod
 curl -s $LOGBOOK_URL/logbook.txt                   # new pod name - the history is gone
 oc set volume deployment/logbook                   # why: volume "data" is an emptyDir
-# Optional, as the admin - the emptyDir is a folder on the node (Compute -> Nodes -> <node> -> Terminal):
+# Optional, as peter - the emptyDir is a folder on the node (Compute -> Nodes -> <node> -> Terminal):
 #   chroot /host
 #   find /var/lib/kubelet/pods -path '*empty-dir/data/logbook.txt' | xargs tail -2
 
-# ---------------------------------------------------------------- 2 - Static volumes: plain NFS (admin, then user3)
-oc get pv -l storage=nfs-static                    # admin: nfs-pv1..10, Available (1, 2, 5 GiB)
+# ---------------------------------------------------------------- 2 - Static volumes: plain NFS (peter, then user3)
+oc get pv -l storage=nfs-static                    # peter: nfs-pv1..10, Available (1, 2, 5 GiB)
 oc get pv nfs-pv1 -o jsonpath='{.spec.nfs}{"\n"}'   # server + directory - that's all a PV is here
 oc get storageclass nfs-static                     # kubernetes.io/no-provisioner: nothing creates PVs
 oc create -f nfs-claim.yaml                        # user3: 1500Mi RWX
@@ -84,14 +84,14 @@ oc rollout status deployment/logbook               # waits for the new pod - sta
 oc delete pod -l app=logbook
 curl -s $LOGBOOK_URL/logbook.txt | head -3         # the new logbook on ODF survived
 oc delete pvc nfs-claim                            # static: its PV is now Released, not Available
-oc get pv -l storage=nfs-static                    # admin: STATUS Released, data still on the server
+oc get pv -l storage=nfs-static                    # peter: STATUS Released, data still on the server
 
 # ---------------------------------------------------------------- 4 - RWO vs RWX (user3)
 oc create -f logbook-rwo.yaml                      # 3 pods, 3 nodes, one RWO claim
 oc get pods -l app=logbook-rwo -o wide             # 1 Running, 2 ContainerCreating
 oc get events --field-selector reason=FailedAttachVolume
 oc delete -f logbook-rwo.yaml
-oc get nodes -l node-role.kubernetes.io/app-worker # admin: where it may run (user3: Forbidden)
+oc get nodes -l node-role.kubernetes.io/app-worker # peter: where it may run (user3: Forbidden)
 oc create -f logbook-rwx.yaml                      # DaemonSet, one CephFS RWX claim
 oc get pods -l app=logbook-rwx -o wide             # one per app-worker node, all Running
 curl -s $LOGBOOK_RWX_URL/logbook.txt | tail        # lines from every node
@@ -109,7 +109,7 @@ oc get pvc -l app=logbook-sts                      # all three claims stay
 oc create -f logbook-volume-alert.yaml
 oc exec deployment/logbook -- dd if=/dev/zero of=/data/ballast bs=1M count=900
 
-# ---------------------------------------------------------------- 6 - What ODF adds (admin)
+# ---------------------------------------------------------------- 6 - What ODF adds (peter)
 # Read-only: look, never change the cluster-wide ODF configuration
 oc get storagecluster -n openshift-storage
 oc get cephcluster -n openshift-storage            # HEALTH_OK
@@ -146,7 +146,7 @@ oc set volume deployment/logbook --add --overwrite --name=data --claim-name=logb
 oc rollout status deployment/logbook               # waits for the new pod - starts nothing
 curl -s $LOGBOOK_URL/logbook.txt | head -3         # the history is back
 
-# ---------------------------------------------------------------- 9 - Backup and restore with OADP (admin)
+# ---------------------------------------------------------------- 9 - Backup and restore with OADP (peter)
 oc get dataprotectionapplication -n openshift-adp
 oc get backupstoragelocation -n openshift-adp      # Available
 oc create -f demo-storage-backup.yaml

@@ -164,35 +164,4 @@
     <path d="M26,30 H74 V48 A24,24 0 0 1 26,48 Z" fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/>
     <path d="M50,72 V92" stroke="currentColor" stroke-width="6" stroke-linecap="round"/>
   </symbol>
-
-  <!-- network switch (also a Linux bridge / OVS bridge): ports, traffic both ways -->
-  <symbol id="i-switch" viewBox="0 0 100 100">
-    <rect x="6" y="40" width="88" height="36" rx="5" fill="none" stroke="currentColor" stroke-width="5"/>
-    <path d="M18,58 H26 M34,58 H42 M50,58 H58 M66,58 H74" stroke="currentColor" stroke-width="7"/>
-    <path d="M22,24 H78 M30,16 L22,24 L30,32 M70,16 L78,24 L70,32" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-  </symbol>
-
-  <!-- network interface (NIC / port): an RJ45 socket -->
-  <symbol id="i-nic" viewBox="0 0 100 100">
-    <path d="M14,20 H86 V72 H66 V84 H34 V72 H14 Z" fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/>
-    <path d="M32,32 V46 M44,32 V46 M56,32 V46 M68,32 V46" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>
-  </symbol>
-
-  <!-- virtual machine: a screen on a stand -->
-  <symbol id="i-vm" viewBox="0 0 100 100">
-    <rect x="8" y="12" width="84" height="60" rx="5" fill="none" stroke="currentColor" stroke-width="5"/>
-    <rect x="22" y="25" width="56" height="34" rx="2" fill="none" stroke="currentColor" stroke-width="4"/>
-    <path d="M50,72 V86 M30,88 H70" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>
-  </symbol>
-
-  <!-- router / gateway: a circle with traffic in four directions -->
-  <symbol id="i-router" viewBox="0 0 100 100">
-    <circle cx="50" cy="50" r="42" fill="none" stroke="currentColor" stroke-width="5"/>
-    <path d="M50,20 V40 M42,28 L50,20 L58,28 M50,80 V60 M42,72 L50,80 L58,72 M20,50 H40 M28,42 L20,50 L28,58 M80,50 H60 M72,42 L80,50 L72,58" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-  </symbol>
-
-  <!-- the outside network (data center LAN, internet): a cloud -->
-  <symbol id="i-cloud" viewBox="0 0 100 100">
-    <path d="M28,78 H74 A18,18 0 0 0 76,42 A24,24 0 0 0 30,38 A20,20 0 0 0 28,78 Z" fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/>
-  </symbol>
 </svg>

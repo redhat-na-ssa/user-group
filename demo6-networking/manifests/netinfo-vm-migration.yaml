@@ -1,9 +1,0 @@
-# Part 5 (admin - live migration is not in the edit role): move the running VM
-# to another node. On the pod network its IP changes; on the LAN and on a
-# Layer2 primary UDN with Persistent IPAM it stays.
-apiVersion: kubevirt.io/v1
-kind: VirtualMachineInstanceMigration
-metadata:
-  generateName: netinfo-vm-
-spec:
-  vmiName: netinfo-vm

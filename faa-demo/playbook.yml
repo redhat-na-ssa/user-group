@@ -56,17 +56,6 @@
           - manifests/logbook-data-restored-pvc.yaml
           - manifests/demo-storage-backup.yaml
           - manifests/demo-storage-restore.yaml
-      - name: demo6-networking
-        title: OpenShift Networking
-        files:
-          - manifests/netinfo.yaml
-          - manifests/blue-net-nad.yaml
-          - manifests/netinfo-blue-net.patch.yaml
-          - manifests/tenant-udn.yaml
-          - manifests/demo-net-lan-cudn.yaml
-          - manifests/netinfo-vm.yaml
-          - manifests/netinfo-vm-lan.patch.yaml
-          - manifests/netinfo-vm-migration.yaml
     apps:
       - name: slides
         repo: faa-slides

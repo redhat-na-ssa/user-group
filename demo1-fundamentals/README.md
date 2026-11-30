@@ -7,7 +7,7 @@ The presenter's talk track is in **[DEMO-SCRIPT.md](DEMO-SCRIPT.md)**.
 | | |
 |---|---|
 | Project | `demo-intro` |
-| Admin | `admin` - any cluster-admin login, set as `ADMIN_USER` in `demo.env` (runs setup) |
+| Admin | `peter` (runs setup) |
 | Developer | `user3` – `edit` role, drives the demo in the console |
 | Viewer | `user2` – `view` role |
 | Source repo (browser) | `https://local-gitea-gitea.apps.<cluster-domain>/ocpdemo/guestbook` (Gitea user `demo`) |
@@ -17,7 +17,7 @@ The presenter's talk track is in **[DEMO-SCRIPT.md](DEMO-SCRIPT.md)**.
 ## Lifecycle
 
 ```bash
-oc login -u <admin> https://api.<cluster-domain>:6443
+oc login -u peter https://api.<cluster-domain>:6443
 ./setup.sh      # one time: project, RBAC, PostgreSQL template, Gitea repo, trigger pieces
 ./verify.sh     # pre-flight: run before every presentation
 #   ... present ...

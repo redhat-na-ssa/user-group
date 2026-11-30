@@ -594,8 +594,8 @@
     let the autoscalers do the sizing, and finish with how the same rules
     apply to a virtual machine.
 
-    Now switch to the browser: the OpenShift console as the admin (Administrator
-    perspective - this is an ops session), and the terminal tabs for admin
+    Now switch to the browser: the OpenShift console as peter (Administrator
+    perspective - this is an ops session), and the terminal tabs for peter
     and user3 (bash --rcfile ~/faa-demo/demo3-resources/user3.rc).
   </aside>
 </section>
@@ -642,7 +642,7 @@ DRAFT. As user3, Developer perspective, project demo-resources: Topology
       show it; Ctrl+F "qos" in the editor jumps there). Or the terminal, which
       shows every pod at once - the backup slide: BestEffort guestbook,
       Burstable PostgreSQL. The console's only list of all pods with their
-      QoS class: Observe → Metrics (admin),
+      QoS class: Observe → Metrics (peter),
       sum by (pod, qos_class) (kube_pod_status_qos_class{namespace="demo-resources"}) == 1
       - one row per pod, columns pod and qos_class ("sum by" drops the other
       label columns; without "== 1" every pod appears once per class). The
@@ -659,7 +659,7 @@ DRAFT. As user3, Developer perspective, project demo-resources: Topology
       it takes whatever CPU is idle (the number itself depends on the
       cluster and how busy it is - compare, don't quote it). "It takes whatever is
       idle on the node - and the scheduler doesn't know.
-      As the admin, Administrator perspective: Observe → Dashboards →
+      As peter, Administrator perspective: Observe → Dashboards →
       "Kubernetes / Compute Resources / Namespace (Pods)", namespace
       demo-resources, time range 5 minutes, with the load running. The tiles
       at the top: "CPU Utilisation (from requests)" around 10,000% - the
@@ -965,7 +965,7 @@ $ oc describe pod memory-hog | grep -A 2 'Last State'
         <text class="dg-small" x="320" y="223">ResourceQuota + LimitRange (defaults)</text>
       </svg>
         <p class="cli-label">The same, as code</p>
-<pre><code class="language-bash"># admin
+<pre><code class="language-bash"># peter
 oc create -f project-limits.yaml
 oc create -f project-quota.yaml
 oc describe quota
@@ -980,7 +980,7 @@ oc create -f big-claim.yaml</code></pre>
       </div>
     </div>
     <aside class="notes">
-As the admin: oc create -f project-limits.yaml (default request and
+As peter: oc create -f project-limits.yaml (default request and
       memory limit per container, a memory maximum) and oc create -f project-quota.yaml
       (pods, requests.cpu, requests.memory, limits.memory, requests.storage,
       claims). user3 can't create these - edit doesn't include them.
@@ -1082,7 +1082,7 @@ oc describe quota | grep storage</code></pre>
 DRAFT. Short - the storage session has the details. As user3, Storage →
       PersistentVolumeClaims → postgresql: the usage graph, used vs total.
       oc exec deployment/postgresql -- df -h /var/lib/pgsql/data shows the
-      same from inside. As the admin, Observe → Metrics:
+      same from inside. As peter, Observe → Metrics:
       kubelet_volume_stats_available_bytes{namespace="demo-resources"} - the
       query behind the "volume almost full" alerts.
       "Free" has two levels: inside a claim (this), and in the storage
@@ -1374,7 +1374,7 @@ oc describe quota</code></pre>
       </div>
     </div>
     <aside class="notes">
-As the admin. Setup created small-vm stopped (it holds nothing until it
+As peter. Setup created small-vm stopped (it holds nothing until it
       runs). Virtualization → VirtualMachines → small-vm → Start (or
       virtctl start small-vm); it boots in under a minute. oc get vm,vmi.
       Its pod: oc get pod -l kubevirt.io=virt-launcher -o jsonpath='{.items[0].spec.containers[0].resources}'
@@ -1441,7 +1441,7 @@ OPTIONAL - only when there's time or the audience asks; RIGHT skips it.
       The VM started in Part 7 runs the same guestbook as the pods, installed
       by cloud-init at boot (dnf: psql, Flask; app.py from Gitea - the same
       source). It's ready about a minute after the start, so by now it is.
-      As the admin: oc get vmi small-vm - its IP is on the pod network; oc get
+      As peter: oc get vmi small-vm - its IP is on the pod network; oc get
       pods -o wide - the guestbook pods' IPs, same range. No VLAN, no IP plan:
       the VM is one more address on the cluster network, behind the same
       DNS, Services, Routes and network policies.

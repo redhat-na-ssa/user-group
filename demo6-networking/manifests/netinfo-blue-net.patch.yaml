@@ -1,9 +1,0 @@
-# Part 2 (user3): ask Multus for a second interface on blue-net. The
-# annotation goes on the pod template, so the Deployment rolls out new pods,
-# each with eth0 (pod network) and net1 (blue-net).
-#   oc patch deployment/netinfo --patch-file netinfo-blue-net.patch.yaml
-spec:
-  template:
-    metadata:
-      annotations:
-        k8s.v1.cni.cncf.io/networks: blue-net

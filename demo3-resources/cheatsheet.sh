@@ -11,7 +11,7 @@
 #   curl -sO http://slides.faa-demo.svc:8080/demo3-resources/cheatsheet.sh
 #   source cheatsheet.sh
 #
-# Parts 1-3, 5, 6: user3 (edit). Part 4 setup, nodes, metrics, Part 7: admin.
+# Parts 1-3, 5, 6: user3 (edit). Part 4 setup, nodes, metrics, Part 7: peter (admin).
 
 # The cluster's apps domain, from the console URL (works for any user)
 CONSOLE=$(oc whoami --show-console 2>/dev/null)
@@ -37,16 +37,16 @@ cheat() {
 }
 return 0 2>/dev/null || true
 
-# ---------------------------------------------------------------- 1 - Used vs reserved (user3, then admin)
+# ---------------------------------------------------------------- 1 - Used vs reserved (user3, then peter)
 oc get pods -o custom-columns=NAME:.metadata.name,QOS:.status.qosClass   # BestEffort
-# Console list of the same (admin): Observe -> Metrics:
+# Console list of the same (peter): Observe -> Metrics:
 #   sum by (pod, qos_class) (kube_pod_status_qos_class{namespace="demo-resources"}) == 1
 #   (lists pods deleted within the graph's time range too - set it to 5m)
 ab -c 10 -t 120 $GUESTBOOK_URL/                    # laptop; start it first, the dashboards lag
 oc adm top pods                                    # under load 2-3 cores per pod (idle ~2m), nothing reserved
-# Console (admin): Observe -> Dashboards -> Kubernetes / Compute Resources / Namespace (Pods)
-oc get nodes                                       # admin: user3 may not list nodes
-oc describe $(oc get nodes -l node-role.kubernetes.io/worker -o name | head -1) | grep -A 8 'Allocated resources'   # admin: requests vs allocatable
+# Console (peter): Observe -> Dashboards -> Kubernetes / Compute Resources / Namespace (Pods)
+oc get nodes                                       # peter: user3 may not list nodes
+oc describe $(oc get nodes -l node-role.kubernetes.io/worker -o name | head -1) | grep -A 8 'Allocated resources'   # peter: requests vs allocatable
 #   Limits < Requests? Limits only adds containers that HAVE a limit (many
 #   platform pods and VMs without a quota set requests only)
 
@@ -75,13 +75,13 @@ ab -c 10 -t 60 $GUESTBOOK_URL/                     # laptop; no -k: every reques
 oc exec deployment/guestbook -- cat /sys/fs/cgroup/cpu.max   # 10000 100000 = 10ms per 100ms
 oc exec deployment/guestbook -- grep throttled /sys/fs/cgroup/cpu.stat   # run twice: it climbs
 oc adm top pods -l app=guestbook                   # CPU flat at 100m
-# Observe -> Metrics (admin) - share of CPU periods throttled (~0.95 under load):
+# Observe -> Metrics (peter) - share of CPU periods throttled (~0.95 under load):
 #   sum by (pod) (rate(container_cpu_cfs_throttled_periods_total{namespace="demo-resources",container="guestbook"}[1m])) / sum by (pod) (rate(container_cpu_cfs_periods_total{namespace="demo-resources",container="guestbook"}[1m]))
 oc rollout undo deployment/guestbook
 
-# ---------------------------------------------------------------- 4 - A quota for each project (admin, then user3)
-oc create -f project-limits.yaml                   # admin: LimitRange (user3 may not)
-oc create -f project-quota.yaml                    # admin: ResourceQuota
+# ---------------------------------------------------------------- 4 - A quota for each project (peter, then user3)
+oc create -f project-limits.yaml                   # peter: LimitRange (user3 may not)
+oc create -f project-quota.yaml                    # peter: ResourceQuota
 oc describe quota
 oc describe limitrange
 oc scale deployment/guestbook --replicas=10        # user3: only 7 start
@@ -99,7 +99,7 @@ oc create -f big-claim.yaml                        # exceeded quota: requests.st
 oc get pvc
 oc exec deployment/postgresql -- df -h /var/lib/pgsql/data
 oc describe quota | grep storage
-# Observe -> Metrics (admin): kubelet_volume_stats_available_bytes{namespace="demo-resources"}
+# Observe -> Metrics (peter): kubelet_volume_stats_available_bytes{namespace="demo-resources"}
 
 # ---------------------------------------------------------------- 6 - Right-sizing (user3)
 oc create -f guestbook-hpa.yaml                    # 2-6 pods, 50% of the CPU request
@@ -114,7 +114,7 @@ oc patch vpa guestbook --type=merge --patch-file=guestbook-vpa-initial.patch.yam
 oc rollout restart deployment/guestbook
 oc get pods -l app=guestbook -o jsonpath='{range .items[*]}{.metadata.name}{"  "}{.spec.containers[0].resources}{"\n"}{end}'
 
-# ---------------------------------------------------------------- 7 - Virtual machines (admin)
+# ---------------------------------------------------------------- 7 - Virtual machines (peter)
 # Console: Virtualization -> VirtualMachines -> small-vm -> Start (or:)
 virtctl start small-vm                             # oc patch vm small-vm --type merge -p '{"spec":{"runStrategy":"Always"}}'
 oc get vm,vmi
@@ -135,6 +135,6 @@ oc create route edge guestbook-vm --service=guestbook-vm
 echo https://$(oc get route guestbook-vm -o jsonpath='{.spec.host}')/   # purple banner, served by small-vm
 virtctl stop small-vm
 
-# ---------------------------------------------------------------- 8 - Bonus: new project defaults (admin, look only)
+# ---------------------------------------------------------------- 8 - Bonus: new project defaults (peter, look only)
 oc adm create-bootstrap-project-template -o yaml | less
 oc get project.config.openshift.io cluster -o yaml
