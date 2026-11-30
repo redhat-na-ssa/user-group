@@ -78,7 +78,7 @@ The demo is primarily GUI-driven, but a CLI must be available to showcase the sa
 - **Shared screen:** a full-screen browser with two tabs, the deck and the OpenShift console (a private window when showing another user's view, e.g. user2), plus one terminal window with a tab per demo identity (admin, edit user, view user). The terminal is dragged onto the shared screen when the CLI is shown, so it must read well to the audience: a large font, and the prompt shows which user is typing.
 - **Private screen:** speaker notes and a second terminal with the cheat-sheet, never shown.
 
-`common/workspace.sh <demo>` builds this environment outside the repo, in `~/faa-demo/<demo>/` (`DEMO_WORKSPACE_DIR`): the cheat-sheet, the demo's YAML files (the deck's `files` list in the faa-demo playbook) and one kubeconfig plus one rc file per identity (`bash --rcfile ~/faa-demo/<demo>/user3.rc` opens a tab as user3, in that directory, with the `cheat` command loaded). The admin session is a copy of the current `oc` login; the demo users are logged in fresh, so run it shortly before presenting (tokens expire). It also writes `demo.rc`: **one terminal for every identity** (a kubeconfig with a context per user, named after the user; the prompt shows the user in its colour - admin red, edit green, view blue). Every terminal loads `common/next.sh`: **F12 on an empty prompt types the next cheat-sheet command** (Enter runs it; Ctrl-U clears it and it's offered again); when the next command is another user's, F12 first types `oc config use-context <user>`. The position is shared by all terminals (`.next-pos` in the workspace) and moves when a command starts; `next` / `next N` / `next -` show or move it, `next solo` stops the switching (everything as you). It reads the cheat-sheet as is, so keep its format: a part header names its first user (`# ---- 4 - ... (peter, then user3)`), a hand-over line's comment starts with the new user (`# user3: ...`), `# laptop` marks a command for any tab, and comment-only lines are not commands. Nothing temporary goes into the repo. Every command in the notes and the cheat-sheet must work from that directory as the user the step names. The OpenShift web terminal remains a fallback (the cheat-sheet can still be downloaded there from the slides site), so keep the cheat-sheet and every other file opened in a terminal plain ASCII (no "·", "→", curly quotes): the web terminal has no UTF-8 locale and shows such characters as raw bytes like `<C2><B7>`.
+`common/workspace.sh <demo>` builds this environment outside the repo, in `~/faa-demo/<demo>/` (`DEMO_WORKSPACE_DIR`): the cheat-sheet, the demo's YAML files (the deck's `files` list in the faa-demo playbook) and one kubeconfig plus one rc file per identity (`bash --rcfile ~/faa-demo/<demo>/user3.rc` opens a tab as user3, in that directory, with the `cheat` command loaded). The admin session is a copy of the current `oc` login; the demo users are logged in fresh, so run it shortly before presenting (tokens expire). It also writes `demo.rc`: **one terminal for every identity** (a kubeconfig with a context per user, named after the user; the prompt shows the user in its colour - admin red, edit green, view blue). Every terminal loads `common/next.sh`: **F12 on an empty prompt types the next cheat-sheet command** (Enter runs it; Ctrl-U clears it and it's offered again); when the next command is another user's, F12 first types `oc config use-context <user>`. The position is shared by all terminals (`.next-pos` in the workspace) and moves when a command starts; `next` / `next N` / `next -` show or move it, `next solo` stops the switching (everything as you). It reads the cheat-sheet as is, so keep its format: a part header names its first user (`# ---- 4 - ... (admin, then user3)`; "admin" means the demo's `ADMIN_USER`), a hand-over line's comment starts with the new user (`# user3: ...`), `# laptop` marks a command for any tab, and comment-only lines are not commands. Nothing temporary goes into the repo. Every command in the notes and the cheat-sheet must work from that directory as the user the step names. The OpenShift web terminal remains a fallback (the cheat-sheet can still be downloaded there from the slides site), so keep the cheat-sheet and every other file opened in a terminal plain ASCII (no "·", "→", curly quotes): the web terminal has no UTF-8 locale and shows such characters as raw bytes like `<C2><B7>`.
 
 When a demo uses the GUI, the main pages need a slide with a screen-dump, placed as a vertical slide (reached by pressing down, not right) under the step's slide, so it can be used as a backup if the demo system is having issues. They are mostly for people reading the deck after the session (the live demo is the primary path), so give each one a title and short captions that explain it without the speaker notes; two related screenshots can share a slide (`shot-pair` in theme.css). Screen-dumps are taken by hand while the demo script is developed, and stored in the demo's `images/` directory as **lossless WebP** (`demo1-<part>-<what>.webp`): pixel-identical to the PNG, about 70% smaller. Convert with `magick shot.png -strip -define webp:lossless=true -define webp:method=6 -quality 100 shot.webp` (lossy WebP or PNG8 come out larger or blurrier on console screenshots), check it with `magick compare -metric AE shot.png shot.webp null:` (0 = identical), keep files mode 644, and don't commit the PNG.
 
@@ -91,7 +91,7 @@ This introduces containers and pods, services, routes/ingress, deployments and h
 There should be at least two applications - a web frontend and a database. The focus isn't on the code but on how to manage them.
 
 namespace/project: demo-intro
-Admin user: peter (the active user setting up the demo)
+Admin user: "admin" in all slides, notes, docs and cheat-sheets - the demo identity with cluster-admin rights that sets up the demo. Its login is `ADMIN_USER` in each `demo.env` (peter on my lab cluster; others set their own), and only scripts and `demo.env` use the real login name.
 Demo user: user3 - has edit rights to the project
 Demo user: user2 - has view rights to the project
 
@@ -105,6 +105,8 @@ Structure of the session:
 Builds: use OpenShift Pipelines (Tekton), not a bare S2I BuildConfig - pipelines show better in the console and look less cryptic to non-developers. This means the app source lives in a Git repo the pipeline clones from. The app is created live with the console's Import from Git (Pipelines build option) and **must be named `guestbook`**, because the pre-staged Gitea webhook -> EventListener -> TriggerTemplate starts the pipeline by that name.
 
 ## Demo 2 - OpenShift Admin - overview
+
+Internal note - both storage and networking has been covered, including limits/quotas.  This would probably need to be a IDM configuration, covering how access and roles are managed, options etc.
 
 Key areas this talk will cover
 
@@ -157,6 +159,28 @@ Content:
 This will be a demo using Hashicorp Vault to manage secrets in one or two namespaces with deployments that use these secrets, like TLS certificates, database connection information etc. 
 
 Demo should show how management policies will be different depending on the environment type (dev, test, prod). It needs to show that each deployment, gets different values depending on the environment being used.
+
+## Demo 6 - OpenShift Networking for containers and virtual machines
+
+Purpose - explain the CNI implementation on OpenShift, include Multus, NAD, CUDN and UDNs. The presentation must rely on graphical representation of concepts - and I suspect ascii art will not really do well here.
+
+Show core k8s features focused on service vs pod network, service definition options (nodeport etc) and a high level description of the networking layers implemented on the nodes handles pod to service to pod traffic within the same node and across nodes. Discuss egress IP routing, including the IP address pool.
+
+Discuss NetworkPolicy objects and how to implement a "no access by default" multi-tenant system, include the internal end points that should not be blocked, and how to open access between pod->service and between two namespaces.
+
+Assume the audience know basic IPv4 networking but still quickly cover core features of DHCP, DNS, VLAN and other core features.  IPv6 won't be a central item here, do add it if a feature is IPv4 only.
+
+Have one or two slides specifically for OpenShift Virtualization, primary pod network vs. UDN/NAD secondary. 
+
+| CNI Plugin      | Primary Use Case             | Performance | Mobility & Hardware Constraints               | Evaluation Notes                                                                                 |
+| :-------------- | :--------------------------- | :---------- | :-------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Bridge**      | Local host communication     | Moderate    | High mobility; SDN-managed.                   | Gold standard when combined with NMState Operator  |
+| **Bond**        | Redundancy / Aggregation     | Moderate    | Moderate mobility; host config required.  |                                      
+| **host-device** | Raw hardware access          | Maximum     | **No migration.** Bound to specific host NIC. | By passess OCP-Ingress |
+| **ipvlan**      | High-density L3              | High        | High mobility; shares host MAC.               | All workloads share the host mac address \- mac address filtering, DHCP, vm integration issues should be considered **Use Case:** |
+| **VLAN**        | L2 Traffic Isolation         | Moderate    | High mobility; VLAN-aware switch required.    | Poor fit for virtualization due to [Limitation](https://docs.redhat.com/en/documentation/openshift_container_platform/4.20/html/multiple_networks/secondary-networks#nw-multus-vlan-object_configuring-additional-network-cni)  unique NAD/vLAN per container per node.**Solution:**  Use NMState and linux Bridge instead **Use case:** Isolated, single-instance containers where 1 per host/vlan is a feature not a limitation. |
+| **macvlan**     | Unique MAC identity          | High        | High mobility; potential switch MAC limits.   |                                                                        |
+| **TAP**         | User-space packet processing | Moderate    | High mobility; application-dependent.         |                      |
 
 ## Demo 10 - OpenShift installation
 
