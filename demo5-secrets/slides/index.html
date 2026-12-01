@@ -113,6 +113,180 @@
 </section>
 
 
+<!-- ================================================================ THE WHY: A REAL BREACH
+     Sources (notes): public analyses of the Uber 2022 breach (CyberArk,
+     GitGuardian); FTC complaint and 2018 settlement on the Uber 2016 breach.
+     DOWN: six "never do this" cards (3 + 3), optional. -->
+<section>
+<section>
+  <h2>They had a secrets manager. Its password was in a script.</h2>
+  <p class="subheading">Uber, 2022 - as publicly reported</p>
+  <svg class="diagram" viewBox="0 0 1600 600" style="max-width:1600px" aria-label="The attack chain as publicly reported: a contractor's login gave VPN access; on an internal network share a script held the admin credentials of the company's privileged access management system; that system held the keys to cloud consoles, single sign-on, chat and security tools.">
+    <!-- 1 -->
+    <rect class="dg-panel" x="10" y="40" width="290" height="300" rx="14"/>
+    <use href="#i-user" x="95" y="70" width="120" height="120"/>
+    <text class="dg-title" x="155" y="230">A contractor's</text>
+    <text class="dg-title" x="155" y="265">login</text>
+    <text class="dg-small" x="155" y="310">social engineering</text>
+    <path class="dg-line" d="M305,190 H345" marker-end="url(#dg-arrow)"/>
+    <!-- 2 -->
+    <rect class="dg-panel" x="350" y="40" width="290" height="300" rx="14"/>
+    <use href="#i-router" x="435" y="70" width="120" height="120"/>
+    <text class="dg-title" x="495" y="230">VPN, the</text>
+    <text class="dg-title" x="495" y="265">internal network</text>
+    <text class="dg-small" x="495" y="310">looking around</text>
+    <path class="dg-line" d="M645,190 H685" marker-end="url(#dg-arrow)"/>
+    <!-- 3 -->
+    <rect class="dg-box" x="690" y="40" width="290" height="300" rx="14"/>
+    <use href="#i-doc" x="775" y="70" width="120" height="120"/>
+    <text class="dg-title" x="835" y="230">A script on</text>
+    <text class="dg-title" x="835" y="265">a file share</text>
+    <text class="dg-small dg-red" x="835" y="310">admin password inside</text>
+    <path class="dg-line" d="M985,190 H1025" marker-end="url(#dg-arrow)"/>
+    <!-- 4 -->
+    <rect class="dg-panel" x="1030" y="40" width="250" height="300" rx="14" style="stroke:#ee0000"/>
+    <use href="#i-vault" x="1095" y="70" width="120" height="120"/>
+    <text class="dg-title" x="1155" y="230">The secrets</text>
+    <text class="dg-title" x="1155" y="265">manager</text>
+    <text class="dg-small" x="1155" y="310">(PAM) - as admin</text>
+    <path class="dg-line" d="M1285,190 H1325" marker-end="url(#dg-arrow)"/>
+    <!-- 5 -->
+    <rect class="dg-panel" x="1330" y="40" width="260" height="300" rx="14"/>
+    <use href="#i-cloud" x="1400" y="70" width="120" height="120"/>
+    <text class="dg-title" x="1460" y="230">Everything</text>
+    <text class="dg-small" x="1460" y="275">cloud consoles, SSO,</text>
+    <text class="dg-small" x="1460" y="305">chat, security tools</text>
+    <!-- the provocation -->
+    <rect class="dg-box" x="10" y="390" width="1580" height="190" rx="16"/>
+    <text class="dg-title" x="800" y="465" style="font-size:44px">Your secrets will leak.</text>
+    <text class="dg-title" x="800" y="530" style="font-size:44px">What matters is whether they still work when they do.</text>
+  </svg>
+  <aside class="notes">
+    The why, in one real story - about a minute. In September 2022 Uber was
+    breached. As it was publicly reported and analysed afterwards (CyberArk
+    and GitGuardian published detailed write-ups): an attacker got hold of a
+    contractor's login through social engineering and got onto the VPN.
+    Looking around the internal network, they found a file share with
+    PowerShell scripts - and one of them contained, in plain text, the admin
+    credentials for the company's privileged access management system: the
+    secrets manager. From there they reached the cloud consoles, single
+    sign-on, Slack and security tools. The secrets manager was there. The
+    password to it was in a script.
+
+    The point isn't to pick on Uber - they're far from alone, and Uber had
+    an earlier lesson: in 2016, as the FTC documented, intruders reused
+    passwords from other breaches to get into an engineer's personal GitHub
+    account and found an AWS access key in a private repository. Same
+    pattern: a long-lived credential, sitting somewhere nobody thought of as
+    a secret store.
+
+    Then the provocation on the slide: your secrets will leak - through a
+    script, a laptop, a repository, a log. The question is whether they
+    still work when they do. Short-lived credentials, rotation, least
+    privilege and someone watching the logs are what make a leak boring.
+    Usually: one sentence and move on - "Keep that story in mind;
+    everything we show today is about making a leak like that boring." Then
+    RIGHT to the agenda. If the room wants to talk about it now, press DOWN:
+    six "never do this" cards, "Which of these have you seen?" - they also
+    work as a prompt at Q&A.
+  </aside>
+</section>
+
+<!-- never do this, 1/2 -->
+<section class="services">
+  <p class="kicker">Never do this with secrets - 1 of 2</p>
+  <h2>Which of these have you seen?</h2>
+  <div class="cards">
+    <div class="card">
+      <svg viewBox="0 0 100 100"><use href="#i-user"/></svg>
+      <h3>Shared all-powerful logins</h3>
+      <p><b class="red">Never:</b> kubeadmin, root, admin/admin kept alive "just in case".<br><b>Instead:</b> named people, rights through groups; the break-glass credential sealed in the safe.</p>
+    </div>
+    <div class="card">
+      <svg viewBox="0 0 100 100"><use href="#i-git"/></svg>
+      <h3>Secrets where people look</h3>
+      <p><b class="red">Never:</b> in Git, a ticket, a chat, a script, a plain env value in YAML.<br><b>Instead:</b> a reference to the secret manager; etcd encryption on.</p>
+    </div>
+    <div class="card">
+      <svg viewBox="0 0 100 100"><use href="#i-clock"/></svg>
+      <h3>Credentials that live forever</h3>
+      <p><b class="red">Never:</b> the same password for years, unknown who has it.<br><b>Instead:</b> short-lived logins; rotation with an overlap window.</p>
+    </div>
+  </div>
+  <aside class="notes">
+    Optional, if the audience wants to talk now: six ways the Uber story
+    happens. Let the room answer "which of these have you seen?"; each card
+    points at a part of the demo. Press DOWN for the other three, or RIGHT
+    to the agenda.
+
+    The first three. Shared all-powerful logins: kubeadmin on OpenShift,
+    root over SSH, the admin/admin on some dashboard. If everyone uses the
+    same login, nobody is accountable and nobody can be removed. Use named
+    people, give rights to groups (our admin session), and keep one
+    break-glass credential - OpenShift's install-time kubeconfig, Vault's
+    recovery keys - sealed in a safe that takes more than one person to
+    open. Anything taken out of the safe gets rotated afterwards.
+
+    Secrets where people look: Git repositories, tickets, chat, scripts on
+    a file share - the Uber story - and plain values in a Deployment's YAML,
+    which anyone with the view role can read. Put a reference there
+    instead, like today's ExternalSecret. Credentials that live forever: if
+    a password is years old, you don't know who has a copy. Short-lived
+    logins (Part 6) and rotation with an overlap window (the rotation slide)
+    make a leaked copy worthless.
+  </aside>
+</section>
+
+<!-- never do this, 2/2 -->
+<section class="services">
+  <p class="kicker">Never do this with secrets - 2 of 2</p>
+  <h2>Which of these have you seen?</h2>
+  <div class="cards">
+    <div class="card">
+      <svg viewBox="0 0 100 100"><use href="#i-shield"/></svg>
+      <h3>More rights than needed</h3>
+      <p><b class="red">Never:</b> cluster-admin service accounts; the app owning its schema; an all-powerful secret manager account.<br><b>Instead:</b> least privilege, for the watcher too.</p>
+    </div>
+    <div class="card">
+      <svg viewBox="0 0 100 100"><use href="#i-doc"/></svg>
+      <h3>Secrets in logs and command lines</h3>
+      <p><b class="red">Never:</b> print a password at startup; type it on a command line (<span class="nowrap">--password=...</span>, -p..., <span class="nowrap">user:pass@</span>).<br><b>Instead:</b> read it from a file, stdin or a prompt; the view role reads logs.</p>
+    </div>
+    <div class="card">
+      <svg viewBox="0 0 100 100"><use href="#i-camera"/></svg>
+      <h3>Nobody watching</h3>
+      <p><b class="red">Never:</b> assume nobody would misuse it.<br><b>Instead:</b> audit logs shipped elsewhere, read by someone else - and an alarm when they stop.</p>
+    </div>
+  </div>
+  <aside class="notes">
+    The other three. More rights than needed: a pipeline service account
+    with cluster-admin "to make it work", an application login that owns
+    its database schema and could drop it, a secret manager whose own
+    database account can read every table. Least privilege applies most of
+    all to the most powerful systems - who watches the watchers.
+
+    Secrets in logs and on command lines: an app that prints its
+    configuration at startup prints its password, and the view role - your
+    auditors, your read-only users - can read every log. A password typed
+    as a command-line parameter is just as public: it lands in your shell
+    history, in the process list of every user on that machine (ps,
+    /proc/<pid>/cmdline), in CI job logs, in audit logs of the commands
+    run, and - for a container - in the pod's args, which view can read.
+    Typical offenders: --password=..., mysql -p..., curl -u user:pass, a
+    URL with user:pass@ in it, and yes, oc create secret
+    --from-literal=password=... (we did that in Part 1, on purpose, with a
+    throwaway value). Instead: read the value from a file (--from-file,
+    --password-file), from stdin, or from a prompt that doesn't echo (read
+    -s); for a container, mount it as a file. That's also why our
+    vault_admin helper pipes Vault's token in on stdin instead of putting
+    it on the command line. Nobody watching: Vault's audit log, OpenShift's audit
+    log and the database's log of role changes should go to a system the
+    admins of those systems can't edit, read by someone else, with an alarm
+    when the stream goes quiet.
+  </aside>
+</section>
+</section>
+
 <!-- ================================================================ AGENDA
      The wrap-up slide ("What we just did") says the same in OpenShift terms. -->
 <section>
@@ -812,8 +986,7 @@ oc exec -n demo-vault vault-0 -- vault operator unseal</code></pre>
 oc create secret generic guestbook-api \
   --from-literal=api-key=dev-api-key-0001 \
   --dry-run=client -o yaml
-grep api-key: old-way-secret.yaml | awk '{print $2}' \
-  | base64 -d
+echo -n ZGV2LWFwaS1rZXktMDAwMQ== | base64 -d
 oc rollout restart deployment/guestbook
 oc get secret guestbook-db          # user2: Forbidden</code></pre>
       </div>
@@ -1360,7 +1533,10 @@ oc describe certificate &lt;name&gt; | tail</code></pre>
     <figcaption>Presentation source</figcaption>
   </figure>
   <aside class="notes">
-    Open the floor: questions first, then the prompts on the slide. Secret
+    Open the floor: questions first, then the prompts on the slide. A good
+    first prompt, back to the opening story: "Remember Uber - which of those
+    six 'never do this' have you seen?" (the cards are DOWN under the breach
+    slide at the start, if you want them on screen). Secret
     questions tend to be site-specific - which manager is already in use
     (Vault, CyberArk, a cloud one), who owns it, how applications are
     onboarded today, whether etcd encryption is on. Note them as

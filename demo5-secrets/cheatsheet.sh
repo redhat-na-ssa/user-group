@@ -53,14 +53,18 @@ cheat() {
 return 0 2>/dev/null || true
 
 # ---------------------------------------------------------------- 1 - The old way (user3, then user2)
-# Browser: $GB_DEV - "Database user guestbook_dev", API key "(not set)"
+# Browser: open dev's guestbook (echo $GB_DEV prints its URL). Its top box:
+#   Database user guestbook_dev - a long-lived login from a Secret made by hand
+#   API key (not set) - Secret guestbook-api doesn't exist yet; the Deployment
+#   refers to it as optional, so the pod runs without it (no error)
+echo $GB_DEV                                       # laptop: the dev guestbook's URL
 oc get secret guestbook-db -o yaml                 # data: base64 - not encrypted
 oc extract secret/guestbook-db --to=-              # anyone with edit can read the password
 # Console (user3): Secrets -> Create -> Key/value secret: guestbook-api, key api-key, value dev-api-key-0001
 oc create secret generic guestbook-api --from-literal=api-key=dev-api-key-0001 --dry-run=client -o yaml   # the YAML people commit
 cat old-way-secret.yaml
-grep api-key: old-way-secret.yaml | awk '{print $2}' | base64 -d; echo   # "secret" from Git
-oc rollout restart deployment/guestbook            # env vars are read at start: restart to see the new key
+echo -n ZGV2LWFwaS1rZXktMDAwMQ== | base64 -d; echo   # the api-key from old-way-secret.yaml: "secret" from Git
+oc rollout restart deployment/guestbook            # the app reads env vars only at start: restart, then the page shows the key
 # user2: view may read the app's settings, not its Secrets
 oc get configmap guestbook-config -o yaml          # ConfigMap: not secret - fine
 oc get secret guestbook-db                         # Forbidden

@@ -8,8 +8,13 @@
 #   - puts the starting values back in Vault, the old-way database login
 #     back in each guestbook-db Secret, and each guestbook back to its
 #     starting Deployment (no Reloader annotation)
+#   - unseals Vault if its pod restarted
 #
 #   .venv/bin/ansible-playbook demo5-secrets/reset.yml
+#
+# One part only, while rehearsing: --tags part6 (part1 ... part7). Later parts
+# build on earlier ones (Parts 4-6 use Part 3's SecretStores), so rewind from
+# the last part you ran back: --tags part7,part6. --tags unseal only unseals.
 #
 # For a clean slate use teardown.yml, then setup.yml.
 - name: Demo 5 - reset
@@ -20,17 +25,20 @@
     - ../common/vars.yml
   tasks:
     - name: Settings
-      ansible.builtin.include_tasks: tasks/settings.yml
+      ansible.builtin.import_tasks: tasks/settings.yml
+      tags: [always]
 
     # A restarted Vault pod is sealed - and the finalizers below need Vault
     - name: Vault - unseal if needed
-      ansible.builtin.include_tasks: tasks/vault-unseal.yml
+      ansible.builtin.import_tasks: tasks/vault-unseal.yml
+      tags: [always]
 
     - name: Vault - root token
-      ansible.builtin.include_tasks: tasks/vault-token.yml
+      ansible.builtin.import_tasks: tasks/vault-token.yml
+      tags: [always]
 
     # ExternalSecrets first: with them gone nothing writes to the Secrets
-    - name: Remove what the demo created in the environments
+    - name: Part 4 - ExternalSecret guestbook-api, the peek at prod
       kubernetes.core.k8s:
         state: absent
         api_version: "{{ item.1.api }}"
@@ -41,14 +49,52 @@
       loop: >-
         {{ environments | product([
              {'api': 'external-secrets.io/v1', 'kind': 'ExternalSecret', 'name': 'guestbook-api'},
-             {'api': 'external-secrets.io/v1', 'kind': 'ExternalSecret', 'name': 'guestbook-db'},
              {'api': 'external-secrets.io/v1', 'kind': 'ExternalSecret', 'name': 'peek-prod'},
-             {'api': 'generators.external-secrets.io/v1alpha1', 'kind': 'VaultDynamicSecret', 'name': 'guestbook-db'},
-             {'api': 'external-secrets.io/v1', 'kind': 'SecretStore', 'name': 'vault'},
              {'api': 'external-secrets.io/v1', 'kind': 'SecretStore', 'name': 'vault-prod'},
-             {'api': 'v1', 'kind': 'ServiceAccount', 'name': 'guestbook-vault'},
-             {'api': 'v1', 'kind': 'Secret', 'name': 'guestbook-api'},
-             {'api': 'v1', 'kind': 'Secret', 'name': 'peek-prod'},
+             {'api': 'v1', 'kind': 'Secret', 'name': 'peek-prod'}]) | list }}
+      loop_control:
+        label: "{{ item.0.ns }}: {{ item.1.kind }}/{{ item.1.name }}"
+      tags: [part4]
+
+    - name: Part 6 - database logins from Vault (ExternalSecret, generator)
+      kubernetes.core.k8s:
+        state: absent
+        api_version: "{{ item.1.api }}"
+        kind: "{{ item.1.kind }}"
+        namespace: "{{ item.0.ns }}"
+        name: "{{ item.1.name }}"
+        wait: true
+      loop: >-
+        {{ environments | product([
+             {'api': 'external-secrets.io/v1', 'kind': 'ExternalSecret', 'name': 'guestbook-db'},
+             {'api': 'generators.external-secrets.io/v1alpha1', 'kind': 'VaultDynamicSecret', 'name': 'guestbook-db'}]) | list }}
+      loop_control:
+        label: "{{ item.0.ns }}: {{ item.1.kind }}/{{ item.1.name }}"
+      tags: [part6]
+
+    - name: Part 1, 4 - Secret guestbook-api (by hand, or from the ExternalSecret)
+      kubernetes.core.k8s:
+        state: absent
+        api_version: v1
+        kind: Secret
+        namespace: "{{ item.ns }}"
+        name: guestbook-api
+        wait: true
+      loop: "{{ environments }}"
+      loop_control:
+        label: "{{ item.ns }}"
+      tags: [part1, part4]
+
+    - name: Part 7 - certificate, Issuer, their service account and Roles
+      kubernetes.core.k8s:
+        state: absent
+        api_version: "{{ item.1.api }}"
+        kind: "{{ item.1.kind }}"
+        namespace: "{{ item.0.ns }}"
+        name: "{{ item.1.name }}"
+        wait: true
+      loop: >-
+        {{ environments | product([
              {'api': 'cert-manager.io/v1', 'kind': 'Certificate', 'name': 'guestbook-tls'},
              {'api': 'cert-manager.io/v1', 'kind': 'Issuer', 'name': 'vault'},
              {'api': 'v1', 'kind': 'Secret', 'name': 'guestbook-tls'},
@@ -59,47 +105,11 @@
              {'api': 'rbac.authorization.k8s.io/v1', 'kind': 'Role', 'name': 'router-reads-guestbook-tls'}]) | list }}
       loop_control:
         label: "{{ item.0.ns }}: {{ item.1.kind }}/{{ item.1.name }}"
-
-    # Part 3's objects - their finalizers remove the policy and role from Vault
-    - name: Remove the guestbook's Vault policies and login roles (Part 3)
-      kubernetes.core.k8s:
-        state: absent
-        api_version: redhatcop.redhat.io/v1alpha1
-        kind: "{{ item.1 }}"
-        namespace: "{{ vault_ns }}"
-        name: "guestbook-{{ item.0.name }}"
-        wait: true
-        wait_timeout: 120
-      loop: "{{ environments | product(['KubernetesAuthEngineRole', 'Policy']) | list }}"
-      loop_control:
-        label: "{{ item.1 }}/guestbook-{{ item.0.name }}"
-
-    - name: Vault - revoke all database logins handed out (drops their PostgreSQL users)
-      ansible.builtin.uri:
-        url: "{{ vault_url }}/v1/sys/leases/revoke-prefix/database/creds"
-        method: PUT
-        headers: {X-Vault-Token: "{{ vault_token }}"}
-        validate_certs: false
-        status_code: [200, 204]
-      no_log: true
-
-    - name: Vault - starting values back
-      ansible.builtin.include_tasks: tasks/kv-seed.yml
-      vars:
-        kv_force: true
-
-    - name: Guestbook - old-way database login back in guestbook-db
-      ansible.builtin.include_tasks: tasks/static-db-login.yml
-      vars:
-        db_force: true
-      loop: "{{ environments }}"
-      loop_control:
-        loop_var: env
-        label: "{{ env.ns }}"
+      tags: [part7]
 
     # Route: patched in Part 7 (prod). A Route can't be replaced without its
     # resourceVersion: remove the one field instead.
-    - name: Guestbook Routes
+    - name: Part 7 - guestbook Routes
       kubernetes.core.k8s_info:
         api_version: route.openshift.io/v1
         kind: Route
@@ -109,8 +119,9 @@
       loop_control:
         label: "{{ item.ns }}"
       register: routes
+      tags: [part7]
 
-    - name: Guestbook Route - router's default certificate again
+    - name: Part 7 - guestbook Route back to the router's default certificate
       kubernetes.core.k8s_json_patch:
         api_version: route.openshift.io/v1
         kind: Route
@@ -122,6 +133,66 @@
       loop_control:
         label: "{{ item.item.ns }}"
       when: item.resources | length > 0 and item.resources[0].spec.tls.externalCertificate is defined
+      tags: [part7]
+
+    - name: Part 3 - SecretStores and their service account
+      kubernetes.core.k8s:
+        state: absent
+        api_version: "{{ item.1.api }}"
+        kind: "{{ item.1.kind }}"
+        namespace: "{{ item.0.ns }}"
+        name: "{{ item.1.name }}"
+        wait: true
+      loop: >-
+        {{ environments | product([
+             {'api': 'external-secrets.io/v1', 'kind': 'SecretStore', 'name': 'vault'},
+             {'api': 'v1', 'kind': 'ServiceAccount', 'name': 'guestbook-vault'}]) | list }}
+      loop_control:
+        label: "{{ item.0.ns }}: {{ item.1.kind }}/{{ item.1.name }}"
+      tags: [part3]
+
+    # Their finalizers remove the policy and role from Vault
+    - name: Part 3 - the guestbook's Vault policies and login roles
+      kubernetes.core.k8s:
+        state: absent
+        api_version: redhatcop.redhat.io/v1alpha1
+        kind: "{{ item.1 }}"
+        namespace: "{{ vault_ns }}"
+        name: "guestbook-{{ item.0.name }}"
+        wait: true
+        wait_timeout: 120
+      loop: "{{ environments | product(['KubernetesAuthEngineRole', 'Policy']) | list }}"
+      loop_control:
+        label: "{{ item.1 }}/guestbook-{{ item.0.name }}"
+      tags: [part3]
+
+    - name: Part 6 - Vault revokes all database logins it handed out (drops their PostgreSQL users)
+      ansible.builtin.uri:
+        url: "{{ vault_url }}/v1/sys/leases/revoke-prefix/database/creds"
+        method: PUT
+        headers: {X-Vault-Token: "{{ vault_token }}"}
+        validate_certs: false
+        status_code: [200, 204]
+      no_log: true
+      tags: [part6]
+
+    - name: Part 6 - old-way database login back in guestbook-db
+      ansible.builtin.include_tasks:
+        file: tasks/static-db-login.yml
+        apply: {tags: [part6]}
+      vars:
+        db_force: true
+      loop: "{{ environments }}"
+      loop_control:
+        loop_var: env
+        label: "{{ env.ns }}"
+      tags: [part6]
+
+    - name: Part 5 - starting values back in Vault
+      ansible.builtin.import_tasks: tasks/kv-seed.yml
+      vars:
+        kv_force: true
+      tags: [part5, values]
 
     - name: Guestbook image
       kubernetes.core.k8s_info:
@@ -131,11 +202,12 @@
         name: "{{ guestbook_repo }}:latest"
       register: istag
       failed_when: istag.resources | length == 0
+      tags: [part1, part4, part5]
 
-    # Replace, not apply: drops Part 1's env var from the console, the
-    # Reloader annotation and any other change (a rollout only if the
-    # template really changed). ConfigMap and Deployment only.
-    - name: Guestbook - back to the starting ConfigMap and Deployment
+    # Replace, not apply: drops the Reloader annotation (Part 5) and any other
+    # change; restarts (Parts 1, 4) are undone by the new rollout only if the
+    # template differs. ConfigMap and Deployment only.
+    - name: Part 1, 4, 5 - guestbooks back to the starting ConfigMap and Deployment
       kubernetes.core.k8s:
         namespace: "{{ env.ns }}"
         definition: >-
@@ -148,15 +220,19 @@
       loop_control:
         loop_var: env
         label: "{{ env.ns }}"
+      tags: [part1, part4, part5]
 
     - name: Wait for the guestbooks
-      ansible.builtin.include_tasks: tasks/wait-rollout.yml
+      ansible.builtin.include_tasks:
+        file: tasks/wait-rollout.yml
+        apply: {tags: [part1, part4, part5]}
       vars:
         rollout_ns: "{{ item.ns }}"
         deployment: guestbook
       loop: "{{ environments }}"
       loop_control:
         label: "{{ item.ns }}"
+      tags: [part1, part4, part5]
 
     # The rollout is done before the old pod is gone: wait for that too, so
     # the project looks like the start of the demo (and verify agrees)
@@ -173,7 +249,9 @@
       loop: "{{ environments }}"
       loop_control:
         label: "{{ item.ns }}"
+      tags: [part1, part4, part5]
 
     - name: Done
       ansible.builtin.debug:
-        msg: "Reset to the start of the demo. Next: verify.yml"
+        msg: "Reset to the start of the demo (or of the parts you tagged). Next: verify.yml"
+      tags: [always]

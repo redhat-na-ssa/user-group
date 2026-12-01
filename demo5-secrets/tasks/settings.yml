@@ -7,6 +7,7 @@
     jq -n --arg ns "$NS" --arg admin_user "$ADMIN_USER" --arg edit_user "$EDIT_USER" \
       --arg view_user "$VIEW_USER" --arg vault_ns "$VAULT_NS" --arg envs "$ENVS" \
       --arg vault_chart_repo "$VAULT_CHART_REPO" --arg vault_chart_version "$VAULT_CHART_VERSION" \
+      --arg vault_image "$VAULT_IMAGE" --arg vault_image_tag "$VAULT_IMAGE_TAG" \
       --arg reloader_chart_repo "$RELOADER_CHART_REPO" --arg reloader_chart_version "$RELOADER_CHART_VERSION" \
       --arg guestbook_repo "$GUESTBOOK_REPO" --arg vault_dev_password "$VAULT_DEV_PASSWORD" '$ARGS.named'
   args:

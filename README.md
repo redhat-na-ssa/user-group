@@ -122,6 +122,8 @@ Each demo's own README or `DEMO-SCRIPT.md` has the details. In short:
 # Installs Vault and Reloader (Helm) in the demo's projects; starts the
 # External Secrets operator's controller if it isn't running (teardown stops
 # it again only in that case). teardown.yml ends with a leftover check.
+# setup.yml and reset.yml have tags to redo one part (--list-tags; e.g.
+# setup.yml --tags vault, reset.yml --tags part6) - see its DEMO-SCRIPT.md.
 .venv/bin/ansible-playbook demo5-secrets/setup.yml
 .venv/bin/ansible-playbook demo5-secrets/verify.yml
 .venv/bin/ansible-playbook demo5-secrets/reset.yml

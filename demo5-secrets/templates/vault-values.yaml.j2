@@ -11,6 +11,14 @@ csi:
 ui:
   enabled: true
 server:
+  # Fully qualified, from demo.env: the chart says "hashicorp/vault", which
+  # the nodes resolve to registry.connect.redhat.com - where the chart's
+  # Docker Hub tag (e.g. 2.2.2) doesn't exist. The certified image has its
+  # own tags.
+  image:
+    repository: "{{ vault_image }}"
+    tag: "{{ vault_image_tag }}"
+    pullPolicy: "{{ 'Always' if vault_image_tag == 'latest' else 'IfNotPresent' }}"
   standalone:
     enabled: true         # file storage on a PVC, plain HTTP inside the cluster; the Route adds TLS
   ha:

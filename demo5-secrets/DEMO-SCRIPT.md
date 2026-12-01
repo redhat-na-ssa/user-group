@@ -1,8 +1,8 @@
 # Demo 5 – External secret management – presenter script
 
-> **Scaffold (2026-11-30).** The concept slides are complete. The demo parts, automation and cheat-sheet are a first draft: the manifests and rendered templates pass a server-side dry run and the playbooks pass a syntax check, but nothing has been run against the cluster. See "Still to do".
+> **Scaffold (2026-11-30).** The concept slides are complete. `setup.yml` and `verify.yml` have run on the lab cluster (verify: all good); the demo parts (live steps), `reset.yml` and `teardown.yml` have not been run yet. See "Still to do".
 
-**Length:** about 32 minutes: up to 10 minutes of slides, then about 22 minutes of live demo. The concept slides under "Secret or ConfigMap?" and "Your secret manager and OpenShift" are vertical (DOWN), so the main path stays short. The backup slide "Installing Vault on OpenShift" is one of them.
+**Length:** about 33 minutes: about 10 minutes of slides (including the 1-minute breach story before the agenda), about 22 minutes of live demo; the "never do this" cards under the breach slide are optional. The concept slides under "Secret or ConfigMap?" and "Your secret manager and OpenShift" are vertical (DOWN), so the main path stays short. The backup slide "Installing Vault on OpenShift" is one of them.
 **Audience:** operations and platform admins and some developers, who have seen demo 1 (fundamentals, the guestbook). Many already run a secret manager, or are choosing one.
 **Takeaway:** a Secret is not a safe; base64 is not encryption. Keep the values in a secret manager, put only a reference (ExternalSecret) in the cluster and in Git, and give each project its own login to the manager so environments can't read each other's values. Rotation then happens in one place: apps that read files follow at once, apps that read env vars need a restart (Reloader). Even better: credentials nobody chose (database logins from Vault) and certificates that renew themselves (cert-manager).
 
@@ -90,6 +90,18 @@ Browser: the console as user3 in a private window, the admin in a normal window;
 common/workspace.sh demo5-secrets                      # shortly before (tokens expire)
 ```
 
+Both playbooks have tags, to redo one section (`--list-tags` shows them):
+
+```bash
+.venv/bin/ansible-playbook demo5-secrets/setup.yml --tags vault       # new VAULT_IMAGE_TAG: upgrade, replace vault-0, unseal
+.venv/bin/ansible-playbook demo5-secrets/setup.yml --tags reloader    # Reloader only
+.venv/bin/ansible-playbook demo5-secrets/reset.yml --tags part6       # rewind one demo part while rehearsing
+.venv/bin/ansible-playbook demo5-secrets/reset.yml --tags part7,part6 # later parts build on earlier ones: rewind back from the last
+.venv/bin/ansible-playbook demo5-secrets/reset.yml --tags unseal      # only unseal Vault (after its pod restarted)
+```
+
+setup.yml tags: `preflight eso projects image vault postgresql vault-config values guestbooks reloader check`. reset.yml tags: `part1` ... `part7`, `values`. teardown.yml has none - its order matters, it always runs whole.
+
 ## The demo, part by part (~22 min)
 
 | # | Part | Who | ~min |
@@ -102,7 +114,7 @@ common/workspace.sh demo5-secrets                      # shortly before (tokens 
 | 6 | **Passwords nobody knows** - `guestbook-db-dynamic.yaml`: database user changes every ~2 min without a restart; Vault leases; `\du` in PostgreSQL | admin | 4 |
 | 7 | **Certificates that renew themselves** - `guestbook-tls.yaml` (Issuer = Vault PKI, Certificate 1h / renew at 55m left); Route `externalCertificate`; browser: Demo Vault CA; a new CertificateRequest every ~5 min | admin | 3 |
 
-Then "When a secret doesn't arrive" (troubleshooting, 1 min), the wrap-up and Q&A.
+**The why, up front.** Before the agenda: "They had a secrets manager. Its password was in a script." - the Uber 2022 breach as publicly reported (a contractor's login, then a script on a file share with the admin password of Uber's privileged-access-management system) and the line "Your secrets will leak. What matters is whether they still work when they do." About a minute, then on to the agenda. DOWN under it, optional: six "never do this" cards, "Which of these have you seen?" (shared all-powerful logins, secrets where people look, credentials that live forever; DOWN again: more rights than needed, secrets in logs and command lines, nobody watching) - for when the room wants to talk right away, or as the first prompt at Q&A ("Remember Uber?"). Keep the 2022 story as "as publicly reported" (vendor analyses by CyberArk and GitGuardian); the 2016 Uber case in the notes is documented by the FTC (complaint and 2018 settlement).
 
 ## Talking points worth keeping
 
@@ -115,12 +127,13 @@ Then "When a secret doesn't arrive" (troubleshooting, 1 min), the wrap-up and Q&
 
 ## Still to do
 
-- [ ] Run setup / verify / reset / teardown end to end on the lab cluster; then mark the deck and README "Ready".
-- [ ] **helm CLI** on the laptop is v3.5.3 (2021). `kubernetes.core.helm` 6.x works with it through fallbacks, but update helm (mirror.openshift.com or the console's `?` → Command line tools) before the first run.
-- [ ] Vault image: the chart's default is `hashicorp/vault` on Docker Hub (rate limits). Consider `registry.connect.redhat.com/hashicorp/vault` (certified, needs the cluster pull secret) via `server.image` in `templates/vault-values.yaml.j2`; pin `VAULT_CHART_VERSION`.
-- [ ] Check that a sealed Vault answers on its Route (the chart's Service publishes not-ready addresses) - setup/reset unseal through it.
-- [ ] Vault Config Operator: confirm `PKISecretEngineConfig` with `path: pki` generates the root at `pki/root/generate/internal`, and that `SecretEngineMount` with no `spec.path` mounts at its own name (`dev/`, `database/`, `pki/`).
-- [ ] External Secrets: confirm the label `app.kubernetes.io/name=external-secrets` on the controller pods (setup waits on it) and the namespace of its logs (troubleshooting slide); `VaultDynamicSecret` with `method: GET` on `database/creds/...`.
+- [x] setup.yml and verify.yml run on the lab cluster (2026-11-30). Fixed on the way: helm must be 3.14+ (setup checks); the Vault image is fully qualified (`docker.io/hashicorp/vault` - the short name resolved to registry.connect.redhat.com, which lacks the chart's tags); Reloader's chart pins `runAsUser: 65534`, which restricted-v2 refuses (unset in the values).
+- [x] A sealed Vault answers on its Route (setup initialized and unsealed through it); Vault Config Operator mounts at the object's name and `PKISecretEngineConfig` with `path: pki` created the root "Demo Vault CA".
+- [x] reset.yml (full and `--tags part6`) and verify.yml run on the lab cluster from the start state (2026-11-30).
+- [ ] Run the demo parts 1-7 live, then reset.yml, verify.yml, teardown.yml (and its leftover check), setup.yml again from scratch.
+- [x] Vault runs Red Hat's certified image `registry.connect.redhat.com/hashicorp/vault` (demo.env `VAULT_IMAGE`, `VAULT_IMAGE_TAG`), pulled with the cluster pull secret. The chart's StatefulSet updates OnDelete, so setup deletes vault-0 when the release changed and unseals the new pod; data stays on the PVC.
+- [x] Pinned: `VAULT_IMAGE_TAG=2.2.2-ubi`, `VAULT_CHART_VERSION=0.35.0` (2026-11-30). To upgrade: change both, re-run setup (it replaces vault-0 and unseals it).
+- [ ] External Secrets: the namespace of the controller's logs (troubleshooting slide says `external-secrets`); `VaultDynamicSecret` with `method: GET` on `database/creds/...`.
 - [ ] Part 1: does an optional Secret volume get filled when the Secret is created after the pod started? (The rollout restart in Part 1 covers it either way.)
 - [ ] Part 6: PostgreSQL `ALTER ROLE ... SET role` makes tables owned by `guestbook_<env>`; check the app's `CREATE TABLE IF NOT EXISTS` and inserts work for each new login, and that revocation (`DROP ROLE`) succeeds while a pod is connected.
 - [ ] Part 7: router reading `externalCertificate` from a Secret renewed by cert-manager - check it picks up renewals without a Route change; the page's TLS line needs the optional `guestbook-tls` mount to fill in.

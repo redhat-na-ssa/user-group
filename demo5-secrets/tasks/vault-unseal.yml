@@ -79,3 +79,18 @@
       register: unseal
       failed_when: unseal.json.sealed
       no_log: true
+
+# Vault's readiness probe passes only when it is unsealed: proof that the pod
+# serving the Route is the one we unsealed
+- name: Vault - vault-0 ready (unsealed)
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Pod
+    namespace: "{{ vault_ns }}"
+    name: vault-0
+  register: vault_ready
+  until: >-
+    vault_ready.resources | length == 1 and
+    (vault_ready.resources[0].status.containerStatuses | default([{}]))[0].ready | default(false)
+  retries: 24
+  delay: 5
