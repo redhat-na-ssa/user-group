@@ -290,7 +290,14 @@
 .reveal table.compare th, .reveal table.compare td {
   padding: 0.45em 1.1em; border: none; border-bottom: 1px solid #444; text-align: left;
 }
-.reveal table.compare th { font-family: var(--r-heading-font); font-weight: 500; color: var(--rh-muted); }
+/* Header row: set apart by colour, a dark band, small capitals and a red
+   rule - not by weight (only 400/500 of the fonts are loaded; heavier
+   weights would be synthetic) */
+.reveal table.compare th {
+  font-family: var(--r-heading-font); font-weight: 500; color: var(--rh-text);
+  background: var(--rh-bg-deep); text-transform: uppercase; letter-spacing: 0.06em;
+  font-size: 0.85em; border-bottom: 2px solid var(--rh-red);
+}
 .reveal table.compare td.y { color: var(--rh-red); font-weight: 500; text-align: center; }
 .reveal table.compare td.n { color: var(--rh-dim); text-align: center; }
 

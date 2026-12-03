@@ -75,14 +75,19 @@ cd ${WS}
 # F12 on an empty prompt: the next cheat-sheet command (shared by all tabs)
 DEMO_USERS="${ADMIN_USER} ${EDIT_USER} ${VIEW_USER}" DEMO_ADMIN="${ADMIN_USER}" . ./next.sh
 # Prompt: [command number] live 'oc whoami' (follows any oc login/logout or
-# context switch), in the user's colour: admin red, edit green, view blue
+# context switch), in the user's colour - bright ones, for a dark terminal:
+# admin red, edit green, view yellow (anyone else magenta)
 __demo_whoami() {
   __demo_user=\$(oc whoami --request-timeout=3s 2>/dev/null) || __demo_user='(not logged in)'
   case "\$__demo_user" in
-    ${ADMIN_USER}) __demo_color='1;31' ;; ${EDIT_USER}) __demo_color='1;32' ;;
-    ${VIEW_USER}) __demo_color='1;34' ;; *) __demo_color='1;33' ;;
+    ${ADMIN_USER}) __demo_color='1;91' ;; ${EDIT_USER}) __demo_color='1;92' ;;
+    ${VIEW_USER}) __demo_color='1;93' ;; *) __demo_color='1;95' ;;
   esac
 }
+# No dark blue on a dark background: jq (null:false:true:numbers:strings:
+# arrays:objects:object keys) and ls (directories, links)
+export JQ_COLORS='0;37:0;93:0;93:0;96:0;92:1;37:1;37:1;96'
+export LS_COLORS="\${LS_COLORS:+\$LS_COLORS:}di=01;96:ln=01;95"
 PROMPT_COMMAND="__demo_whoami\${PROMPT_COMMAND:+; \$PROMPT_COMMAND}"
 PS1='\[\e[2m\][\#]\[\e[0m\] \[\e[\${__demo_color}m\]\${__demo_user}\[\e[0m\] \W \\$ '
 EOF
